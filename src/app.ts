@@ -47,6 +47,7 @@ app.use(
     },
   }),
 );
+app.set("trust proxy", 1) // trust first proxy
 app.use("/auth/login", authLimiter);
 app.use("/message/public/create", messageLimiter);
 

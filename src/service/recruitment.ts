@@ -18,6 +18,8 @@ import NotificationService from "@/service/notification";
  *   - same name + same date of birth           → "strong" match
  *   - same name, either date of birth missing  → "possible" match
  *   - same name, different dates of birth      → not a match
+ *   - both have RAN numbers and they differ    → not a match (RAN numbers
+ *     are personal, so these are two different people)
  *   Each match says whether it is in the same chapter or elsewhere,
  *   so the reviewer can tell a double entry from someone who moved.
  */
@@ -32,8 +34,11 @@ type AmbassadorDoc = Awaited<ReturnType<typeof AmbassadorDao.findByNameKeys>>[nu
 const refId = (ref: unknown) => String((ref as { _id?: unknown })?._id ?? ref);
 const refName = (ref: unknown) => (ref as { name?: string })?.name ?? null;
 
+type MatchFields = { dateOfBirth?: Date | null; ranNumber?: string | null };
+
 /** Compares two records with the same name; returns how strong the match is, or null. */
-function matchStrength(a: { dateOfBirth?: Date | null }, b: { dateOfBirth?: Date | null }): MatchStrength | null {
+function matchStrength(a: MatchFields, b: MatchFields): MatchStrength | null {
+  if (a.ranNumber && b.ranNumber && a.ranNumber !== b.ranNumber) return null;
   if (!a.dateOfBirth || !b.dateOfBirth) return "possible";
   return isSameDay(a.dateOfBirth, b.dateOfBirth) ? "strong" : null;
 }
@@ -81,6 +86,7 @@ function describeMatch(member: AmbassadorDoc, other: AmbassadorDoc, strength: Ma
     id: String(other._id),
     fullName: other.fullName,
     memberId: other.memberId,
+    ranNumber: other.ranNumber ?? null,
     status: other.status,
     photo: other.photo,
     dateOfBirth: other.dateOfBirth,

@@ -2,9 +2,11 @@ import { ACTOR_SELECT } from "@/models/account";
 import AmbassadorDao from "@/dao/ambassador";
 import ChapterDao from "@/dao/chapter";
 import TransferModel from "@/models/transfer";
+import { isLeaderType } from "@/models/ambassador";
 import { AuditActor, logAudit } from "@/helpers/audit-logger";
 import { httpError } from "@/helpers/http-error";
 import type { PortalAuthUser } from "@/helpers/portal-auth-user";
+import { displayMemberNumber } from "@/helpers/ran-number";
 import ChapterService from "@/service/chapter";
 import NotificationService from "@/service/notification";
 
@@ -21,7 +23,7 @@ import NotificationService from "@/service/notification";
 
 const refId = (ref: unknown) => String((ref as { _id?: unknown })?._id ?? ref);
 const POPULATE = [
-  { path: "member", select: "fullName memberId photo status" },
+  { path: "member", select: "fullName memberId ranNumber photo status" },
   { path: "fromChapter", select: "name church", populate: { path: "church", select: "name" } },
   { path: "toChapter", select: "name church", populate: { path: "church", select: "name" } },
   { path: "requestedBy", select: ACTOR_SELECT },
@@ -37,6 +39,9 @@ const TransferService = {
   async request(user: PortalAuthUser, input: { memberId: string; toChapterId: string; reason?: string | null }) {
     const member = await AmbassadorDao.findById(input.memberId);
     if (!member || member.status !== "active") throw httpError(400, "Only approved members can be transferred");
+    if (isLeaderType(member.memberType)) {
+      throw httpError(409, `${member.fullName}'s chapter is set by the association, not by transfer`);
+    }
     const fromChapterId = refId(member.chapter);
     await ChapterService.resolveChapterIds(user, fromChapterId); // officer of the current chapter
 
@@ -111,7 +116,7 @@ const TransferService = {
     const content = {
       type: "transfer.approved",
       title: "Transfer approved",
-      message: `${member.fullName} (${member.memberId}) has moved to ${toChapter.name}.`,
+      message: `${member.fullName} (${displayMemberNumber(member)}) has moved to ${toChapter.name}.`,
       link: "/chapter/members",
     };
     await NotificationService.notifyChapterOfficers(
@@ -150,7 +155,8 @@ const TransferService = {
   /**
    * Recruitment Board shortcut for "same person, moved": the new pending
    * entry is removed and the existing member moves into the chapter that
-   * submitted it, keeping their ID and history.
+   * submitted it, keeping their ID and history. A RAN number entered on the
+   * new entry is kept when the existing record has none.
    */
   async mergeAsTransfer(pendingId: string, existingId: string, actor: AuditActor) {
     const pending = await AmbassadorDao.findById(pendingId);
@@ -163,19 +169,29 @@ const TransferService = {
     if (toChapterId !== fromChapterId) {
       await AmbassadorDao.moveToChapter([existingId], toChapterId, refId(pending.church));
     }
+    // The pending entry goes first: it holds the RAN number until then.
     await AmbassadorDao.deleteById(pendingId);
+    const carryRan = Boolean(pending.ranNumber && !existing.ranNumber);
+    if (carryRan) await AmbassadorDao.update(existingId, { ranNumber: pending.ranNumber });
+    const keptRan = pending.ranNumber && existing.ranNumber && pending.ranNumber !== existing.ranNumber;
     await logAudit({
       action: "updated",
       entityType: "transfer",
       entityId: existingId,
       entityTitle: existing.fullName,
       actor,
-      detail: "Duplicate entry merged; existing member moved to the submitting chapter",
+      detail: [
+        "Duplicate entry merged; existing member moved to the submitting chapter",
+        carryRan ? `RAN number ${pending.ranNumber} kept from the new entry` : null,
+        keptRan ? `new entry's RAN number ${pending.ranNumber} dropped; kept ${existing.ranNumber}` : null,
+      ]
+        .filter(Boolean)
+        .join(" · "),
     });
     await NotificationService.notifyChapterOfficers([toChapterId], [refId(pending.church)], {
       type: "transfer.merged",
       title: "Existing member moved to your chapter",
-      message: `${existing.fullName} was already a member (${existing.memberId}). Their record has moved to your chapter instead of creating a new one.`,
+      message: `${existing.fullName} was already a member (${existing.ranNumber ?? pending.ranNumber ?? existing.memberId}). Their record has moved to your chapter instead of creating a new one.`,
       link: "/chapter/members",
     });
   },

@@ -33,6 +33,7 @@ import {
   listMembersSchema,
   memberIdSchema,
   officerIdSchema,
+  ranCheckSchema,
   portalRegistrationListSchema,
   portalRegistrationSchema,
   registeredMembersSchema,
@@ -79,6 +80,7 @@ portal.get("/dashboard", [validate(dashboardSchema), ChapterPortalController.das
 
 portal.get("/members", [validate(listMembersSchema), ChapterPortalController.listMembers]);
 portal.post("/members", [validate(addMembersSchema), ChapterPortalController.addMembers]);
+portal.post("/members/ran-check", [validate(ranCheckSchema), ChapterPortalController.checkRanNumbers]);
 portal.get("/members/:id", [validate(memberIdSchema), ChapterPortalController.getMember]);
 portal.patch("/members/:id", [validate(updateMemberSchema), ChapterPortalController.updateMember]);
 portal.delete("/members/:id", [validate(memberIdSchema), ChapterPortalController.withdrawMember]);

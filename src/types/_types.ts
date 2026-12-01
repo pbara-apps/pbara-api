@@ -9,6 +9,10 @@ export interface ExecutiveTypes {
   start_year: number;
   end_year?: number;
   status: "active" | "inactive" | "completed";
+  /** Existing member record to link. Empty → one is created (see service/executive.ts). */
+  member_id?: string | null;
+  /** Chapter for a created member record. Empty → the church's default chapter. */
+  chapter_id?: string | null;
 }
 
 export interface ChurchTypes {

@@ -11,6 +11,7 @@
     "vercel-build": "node build.mjs",
     "seed": "tsx src/scripts/seed.ts",
     "migrate:accounts": "tsx src/scripts/migrate-accounts.ts",
+    "migrate:leaders": "tsx src/scripts/migrate-leaders.ts",
     "email:restructure": "tsx src/scripts/send-restructure-emails.ts"
   },
   "repository": {

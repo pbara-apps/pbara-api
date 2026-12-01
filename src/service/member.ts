@@ -4,9 +4,11 @@ import { type AuditActor, logAudit } from "@/helpers/audit-logger";
 import { httpError } from "@/helpers/http-error";
 import { cleanName, toNameKey } from "@/helpers/member-utils";
 import type { PortalAuthUser } from "@/helpers/portal-auth-user";
-import type { AmbassadorStatus } from "@/models/ambassador";
+import { normalizeRanNumber, ranChangeNote } from "@/helpers/ran-number";
+import { type AmbassadorStatus, isLeaderType } from "@/models/ambassador";
 import ChapterService from "@/service/chapter";
 import NotificationService from "@/service/notification";
+import RanNumberService, { type RanCheckOptions } from "@/service/ran-number";
 
 /**
  * Member service — the chapter portal's view of ambassadors.
@@ -20,6 +22,13 @@ import NotificationService from "@/service/notification";
  *   was rejected or sent back for changes resubmits it for review.
  * - Approved (active) members: name and date of birth are locked, because
  *   they identify the person; contact details, photo and rank can change.
+ * - RAN number: optional and unique (see service/ran-number.ts). Chapters
+ *   can enter it when adding or editing a member awaiting approval, and add
+ *   it to an approved member who has none; once an approved member has one,
+ *   only the association can change it.
+ * - Counsellors and executives ("leaders") appear and count in their
+ *   chapter, but their records are managed by the association, so the
+ *   portal can't edit them (see service/leader-member.ts).
  */
 
 export type RankProgressInput = {
@@ -36,6 +45,8 @@ export type MemberInput = {
   phone?: string | null;
   guardianName?: string | null;
   guardianPhone?: string | null;
+  /** Royal Ambassadors of Nigeria member ID, e.g. RAN/NAT-0012. */
+  ranNumber?: string | null;
 };
 
 /** Which group of members a list request is for. */
@@ -54,6 +65,7 @@ const ACTIVE_EDITABLE_FIELDS: (keyof MemberInput)[] = [
   "guardianName",
   "guardianPhone",
   "rankId",
+  "ranNumber", // only while the member has none; see updateMember
 ];
 
 const emptyToNull = (value?: string | null) => (value?.trim() ? value.trim() : null);
@@ -73,6 +85,7 @@ function toRecordFields(input: Partial<MemberInput>) {
   if (input.phone !== undefined) fields.phone = emptyToNull(input.phone);
   if (input.guardianName !== undefined) fields.guardianName = emptyToNull(input.guardianName);
   if (input.guardianPhone !== undefined) fields.guardianPhone = emptyToNull(input.guardianPhone);
+  if (input.ranNumber !== undefined) fields.ranNumber = normalizeRanNumber(input.ranNumber);
   return fields;
 }
 
@@ -93,6 +106,15 @@ async function getMemberInScope(user: PortalAuthUser, id: string) {
   return member;
 }
 
+/** Like getMemberInScope, for changes: leaders' records are managed by the association. */
+async function getEditableMember(user: PortalAuthUser, id: string) {
+  const member = await getMemberInScope(user, id);
+  if (isLeaderType(member.memberType)) {
+    throw httpError(409, `${member.fullName}'s record is managed by the association`);
+  }
+  return member;
+}
+
 const actorOf = (user: PortalAuthUser) => ({ id: user.id, name: `${user.name} (${user.role})` });
 
 const MemberService = {
@@ -109,6 +131,12 @@ const MemberService = {
     });
   },
 
+  /** Live check for the forms: which RAN numbers are taken (owners named only within the user's chapters). */
+  async checkRanNumbers(user: PortalAuthUser, ranNumbers: string[], excludeId?: string) {
+    const visibleChapterIds = await ChapterService.getScopeChapterIds(user);
+    return await RanNumberService.findConflicts(ranNumbers, { excludeId, visibleChapterIds });
+  },
+
   async getMember(user: PortalAuthUser, id: string) {
     return await getMemberInScope(user, id);
   },
@@ -119,19 +147,27 @@ const MemberService = {
    */
   async addMembers(user: PortalAuthUser, chapterId: string, members: MemberInput[]) {
     const chapter = await ChapterService.getAccessibleChapter(user, chapterId);
-    return await MemberService.createPending(chapter, members, actorOf(user));
+    const visibleChapterIds = await ChapterService.getScopeChapterIds(user);
+    return await MemberService.createPending(chapter, members, actorOf(user), { visibleChapterIds });
   },
 
   /**
    * Saves members into a chapter as `pending` and asks super admins to
    * review them. Callers check the chapter and who may add to it first.
+   * Nothing is saved if any RAN number is repeated or already taken;
+   * `ranCheck` says whose names the error may mention.
    */
   async createPending(
     chapter: { _id: unknown; name: string; church: unknown },
     members: MemberInput[],
     actor: AuditActor,
+    ranCheck: RanCheckOptions = {},
   ) {
     await assertRanksExist(members.map((m) => m.rankId));
+    await RanNumberService.assertAvailable(
+      members.map((m) => ({ ranNumber: m.ranNumber, label: cleanName(m.fullName) })),
+      ranCheck,
+    );
 
     const docs = members.map((member) => ({
       ...toRecordFields(member),
@@ -142,7 +178,7 @@ const MemberService = {
       status: "pending",
       submittedBy: actor.id ?? null,
     }));
-    const created = await AmbassadorDao.createMany(docs);
+    const created = await RanNumberService.guardSave(() => AmbassadorDao.createMany(docs));
 
     await logAudit({
       action: "created",
@@ -162,7 +198,7 @@ const MemberService = {
   },
 
   async updateMember(user: PortalAuthUser, id: string, input: Partial<MemberInput>) {
-    const member = await getMemberInScope(user, id);
+    const member = await getEditableMember(user, id);
     if (input.rankId) await assertRanksExist([input.rankId]);
 
     let changes: Partial<MemberInput> = input;
@@ -175,6 +211,16 @@ const MemberService = {
           ACTIVE_EDITABLE_FIELDS.includes(key as keyof MemberInput),
         ),
       );
+      // A chapter may add a RAN number, but not replace one already on record.
+      if (changes.ranNumber !== undefined) {
+        const next = normalizeRanNumber(changes.ranNumber);
+        if (member.ranNumber && next !== member.ranNumber) {
+          throw httpError(
+            409,
+            `${member.fullName}'s RAN number (${member.ranNumber}) can only be changed by the association. Contact them to correct it.`,
+          );
+        }
+      }
     } else if (member.status === "pending" || member.status === "rejected") {
       // Editing a rejected or sent-back member resubmits it for review.
       if (member.status === "rejected" || member.changesRequested) {
@@ -194,14 +240,23 @@ const MemberService = {
       extra.rankHistory = [...history, { rank: changes.rankId, dateReached: null, proofUrl: null }];
     }
 
-    const updated = await AmbassadorDao.update(id, { ...toRecordFields(changes), ...extra });
+    const fields = toRecordFields(changes);
+    const ranNote = "ranNumber" in fields ? ranChangeNote(member.ranNumber, fields.ranNumber as string | null) : null;
+    if (ranNote && fields.ranNumber) {
+      await RanNumberService.assertAvailable([{ ranNumber: fields.ranNumber as string, label: member.fullName }], {
+        excludeId: id,
+        visibleChapterIds: await ChapterService.getScopeChapterIds(user),
+      });
+    }
+
+    const updated = await RanNumberService.guardSave(() => AmbassadorDao.update(id, { ...fields, ...extra }));
     await logAudit({
       action: "updated",
       entityType: "member",
       entityId: id,
       entityTitle: updated?.fullName ?? member.fullName,
       actor: actorOf(user),
-      detail: extra.status ? "Edited and resubmitted for approval" : "Details updated",
+      detail: [extra.status ? "Edited and resubmitted for approval" : "Details updated", ranNote].filter(Boolean).join(" · "),
     });
     if (extra.status) {
       await NotificationService.notifySuperAdmins({
@@ -220,7 +275,7 @@ const MemberService = {
    * highest rank becomes the member's current rank. No approval needed.
    */
   async setRankHistory(user: PortalAuthUser, id: string, entries: RankProgressInput[]) {
-    const member = await getMemberInScope(user, id);
+    const member = await getEditableMember(user, id);
     if (member.status === "transferred" || member.status === "inactive") {
       throw httpError(409, `A ${member.status} member's ranks can't be changed here`);
     }

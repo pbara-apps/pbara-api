@@ -1,5 +1,5 @@
 import { ACTOR_SELECT } from "@/models/account";
-import AmbassadorModel, { type AmbassadorStatus, type MemberType } from "@/models/ambassador";
+import AmbassadorModel, { LEADER_TYPES, type AmbassadorStatus, type MemberType } from "@/models/ambassador";
 import mongoose, { type ClientSession } from "mongoose";
 
 export type AmbassadorFilter = {
@@ -22,11 +22,12 @@ function buildQuery(filter: AmbassadorFilter) {
   if (filter.churchId) query.church = filter.churchId;
   if (filter.statuses?.length) query.status = { $in: filter.statuses };
   if (filter.rankId) query.rank = filter.rankId;
-  if (filter.memberType === "ambassador") query.memberType = { $ne: "counsellor" };
+  // Older ambassador records may have no memberType, so match "not a leader".
+  if (filter.memberType === "ambassador") query.memberType = { $nin: LEADER_TYPES };
   else if (filter.memberType) query.memberType = filter.memberType;
   if (filter.search?.trim()) {
     const pattern = new RegExp(escapeRegex(filter.search.trim()), "i");
-    query.$or = [{ fullName: pattern }, { memberId: pattern }];
+    query.$or = [{ fullName: pattern }, { memberId: pattern }, { ranNumber: pattern }];
   }
   return query;
 }
@@ -135,12 +136,30 @@ const AmbassadorDao = {
   },
   /** Only the fields the duplicate check compares, for members matching the filter. */
   async listMatchFields(filter: AmbassadorFilter) {
-    return await AmbassadorModel.find(buildQuery(filter)).select("nameKey dateOfBirth").lean().exec();
+    return await AmbassadorModel.find(buildQuery(filter)).select("nameKey dateOfBirth ranNumber").lean().exec();
   },
   /** Same as `findByNameKeys`, but only the fields the duplicate check compares. */
   async findMatchFieldsByNameKeys(nameKeys: string[]) {
     return await AmbassadorModel.find({ nameKey: { $in: nameKeys }, status: { $ne: "rejected" } })
-      .select("nameKey dateOfBirth")
+      .select("nameKey dateOfBirth ranNumber")
+      .lean()
+      .exec();
+  },
+  /**
+   * Members already holding any of `ranNumbers` (every status, since the
+   * number is unique across all records), optionally ignoring one member.
+   */
+  async findByRanNumbers(ranNumbers: string[], excludeId?: string) {
+    if (ranNumbers.length === 0) return [];
+    return await AmbassadorModel.find({
+      ranNumber: { $in: ranNumbers },
+      ...(excludeId ? { _id: { $ne: excludeId } } : {}),
+    })
+      .select("fullName ranNumber status chapter church")
+      .populate([
+        { path: "chapter", select: "name" },
+        { path: "church", select: "name" },
+      ])
       .lean()
       .exec();
   },
@@ -154,7 +173,7 @@ const AmbassadorDao = {
   },
   /** Ambassadors in a church (used to block deleting a church that has members). */
   async countByChurch(churchId: string) {
-    return await AmbassadorModel.countDocuments({ church: churchId, memberType: { $ne: "counsellor" } }).exec();
+    return await AmbassadorModel.countDocuments({ church: churchId, memberType: { $nin: LEADER_TYPES } }).exec();
   },
   /** Creates one member record directly (e.g. a counsellor). */
   async create(doc: Record<string, unknown>) {
@@ -221,7 +240,7 @@ const AmbassadorDao = {
   },
   async findBasicByIds(ids: string[]) {
     return await AmbassadorModel.find({ _id: { $in: ids } })
-      .select("fullName memberId photo status chapter church rank")
+      .select("fullName memberId ranNumber photo status chapter church rank")
       .populate([
         { path: "chapter", select: "name" },
         { path: "rank", select: "name" },
@@ -269,7 +288,7 @@ const AmbassadorDao = {
       dateOfBirth: { $ne: null },
       $expr: { $eq: [{ $month: "$dateOfBirth" }, month] },
     })
-      .select("fullName dateOfBirth photo memberId")
+      .select("fullName dateOfBirth photo memberId ranNumber")
       .sort({ fullName: 1 })
       .exec();
   },

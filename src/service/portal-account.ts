@@ -1,16 +1,16 @@
 import AmbassadorDao from "@/dao/ambassador";
 import ChapterDao from "@/dao/chapter";
 import ChurchDao from "@/dao/church";
-import CounterDao from "@/dao/counter";
 import PortalUserDao, { type PortalUserView } from "@/dao/portal-user";
 import { AuditActor, logAudit } from "@/helpers/audit-logger";
 import { chapterAccessTitle, PORTAL_ROLE_TITLES } from "@/helpers/email-templates";
 import { httpError } from "@/helpers/http-error";
-import { cleanName, formatMemberId, toNameKey } from "@/helpers/member-utils";
 import type { PortalAuthUser } from "@/helpers/portal-auth-user";
 import type { PortalRole } from "@/models/portal-user";
 import { resendTempPassword, upsertAccountWithAccess, type CredentialDelivery } from "@/service/account";
 import ChapterService from "@/service/chapter";
+import { createLeaderMember, type LeaderDetails, syncLeaderMember } from "@/service/leader-member";
+import { isLeaderType } from "@/models/ambassador";
 
 /**
  * Portal account service — creates and manages chapter portal logins.
@@ -132,7 +132,7 @@ async function resetToTempPassword(user: PortalUserDoc, placeName: string) {
 async function getChapterMemberOrThrow(memberId: string, chapterId: string) {
   const member = await AmbassadorDao.findById(memberId);
   const memberChapter = member ? String((member.chapter as { _id?: unknown })?._id ?? member.chapter) : null;
-  if (!member || memberChapter !== chapterId || member.memberType === "counsellor") {
+  if (!member || memberChapter !== chapterId || isLeaderType(member.memberType)) {
     throw httpError(404, "Member not found in this chapter");
   }
   if (member.status !== "active" && member.status !== "pending") {
@@ -142,64 +142,29 @@ async function getChapterMemberOrThrow(memberId: string, chapterId: string) {
 }
 
 /**
- * Makes sure the counsellor has an active counsellor member record in this
- * church (with a member ID) and that their account links to it.
+ * Makes sure the counsellor has an active member record in a chapter of
+ * this church (with a member ID) and that their account links to it.
  * Returns the member record id.
  */
 async function ensureCounsellorMember(opts: {
   accountId: string;
   existingMemberId: string | null;
-  name: string;
-  phone: string;
-  photo?: string | null;
-  churchId: string;
+  details: LeaderDetails;
   actor: AuditActor;
 }) {
   const existing = opts.existingMemberId ? await AmbassadorDao.findById(opts.existingMemberId) : null;
 
   // Already linked to an ambassador record (rare for an adult): keep that link.
-  if (existing && existing.memberType !== "counsellor") return String(existing._id);
-
-  const fields: Record<string, unknown> = {
-    fullName: cleanName(opts.name),
-    nameKey: toNameKey(opts.name),
-    phone: opts.phone || null,
-    church: opts.churchId,
-    ...(opts.photo !== undefined ? { photo: opts.photo || null } : {}),
-  };
+  if (existing && !isLeaderType(existing.memberType)) return String(existing._id);
 
   if (existing) {
-    await AmbassadorDao.update(String(existing._id), {
-      ...fields,
-      status: "active",
-      statusReason: null,
-      ...(existing.memberId ? {} : { memberId: formatMemberId(await CounterDao.next("member-id")) }),
-    });
+    await syncLeaderMember(String(existing._id), opts.details);
     return String(existing._id);
   }
 
-  const now = new Date();
-  const created = await AmbassadorDao.create({
-    ...fields,
-    memberType: "counsellor",
-    memberId: formatMemberId(await CounterDao.next("member-id")),
-    status: "active",
-    chapter: null,
-    rank: null,
-    reviewedBy: opts.actor.id ?? null,
-    reviewedAt: now,
-    approvedAt: now,
-  });
-  await PortalUserDao.update(opts.accountId, { member: created._id });
-  await logAudit({
-    action: "created",
-    entityType: "member",
-    entityId: String(created._id),
-    entityTitle: created.fullName,
-    actor: opts.actor,
-    detail: "Counsellor added as an association member",
-  });
-  return String(created._id);
+  const created = await createLeaderMember("counsellor", opts.details, opts.actor);
+  await PortalUserDao.update(opts.accountId, { member: created });
+  return created;
 }
 
 async function getChurchOrThrow(churchId: string) {
@@ -226,7 +191,15 @@ const PortalAccountService = {
     const counsellor = await PortalUserDao.findActiveCounsellor(churchId);
     if (!counsellor) return null;
     const member = counsellor.member ? await AmbassadorDao.findById(String(counsellor.member)) : null;
-    return { ...toPublicAccount(counsellor), photo: member?.photo ?? null, memberNumber: member?.memberId ?? null };
+    const chapter = member?.chapter as { _id?: unknown; name?: string } | null | undefined;
+    return {
+      ...toPublicAccount(counsellor),
+      photo: member?.photo ?? null,
+      memberNumber: member?.memberId ?? null,
+      ranNumber: member?.ranNumber ?? null,
+      /** The chapter the counsellor counts in. */
+      memberChapter: chapter?._id ? { id: String(chapter._id), name: chapter.name ?? "" } : null,
+    };
   },
 
   /**
@@ -235,7 +208,7 @@ const PortalAccountService = {
    */
   async assignCounsellor(
     churchId: string,
-    details: AccountDetails & { photo?: string | null },
+    details: AccountDetails & { photo?: string | null; chapterId?: string | null },
     actor: AuditActor,
   ) {
     const church = await getChurchOrThrow(churchId);
@@ -254,10 +227,13 @@ const PortalAccountService = {
     const memberId = await ensureCounsellorMember({
       accountId: result.account.id,
       existingMemberId: result.account.memberId,
-      name: result.account.name,
-      phone: result.account.phone,
-      photo: details.photo,
-      churchId,
+      details: {
+        name: result.account.name,
+        phone: result.account.phone,
+        photo: details.photo,
+        churchId,
+        chapterId: details.chapterId,
+      },
       actor,
     });
     result.account.memberId = memberId;

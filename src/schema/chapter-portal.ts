@@ -1,4 +1,6 @@
 import z from "zod";
+import { MEMBER_TYPES } from "@/models/ambassador";
+import { normalizeRanNumber, RAN_FORMAT_MESSAGE, RAN_NUMBER_PATTERN } from "@/helpers/ran-number";
 
 /**
  * Request validation for the chapter portal (/chapter-portal) and the
@@ -25,6 +27,12 @@ const dateOfBirth = z
   .optional()
   .nullable();
 
+/** Optional RAN number, tidied first ("ran/nat-0012" or "0012" → "RAN/NAT-0012"). Empty → null. */
+const ranNumber = z.preprocess(
+  (value) => (value === undefined ? undefined : normalizeRanNumber(value as string | null)),
+  z.string().regex(RAN_NUMBER_PATTERN, RAN_FORMAT_MESSAGE).nullable().optional(),
+);
+
 const memberFields = z.object({
   fullName: z.string().trim().min(3, "Enter the member's full name").max(120),
   rankId: objectId,
@@ -33,6 +41,7 @@ const memberFields = z.object({
   phone: optionalText,
   guardianName: optionalText,
   guardianPhone: optionalText,
+  ranNumber,
 });
 
 const idParam = z.object({ id: objectId });
@@ -89,6 +98,15 @@ export const updateMemberSchema = z.object({
 
 export const memberIdSchema = z.object({ params: idParam });
 
+/** Which of these RAN numbers are already taken (live check in the forms). */
+export const ranCheckSchema = z.object({
+  body: z.object({
+    ranNumbers: z.array(z.string().trim().max(40)).min(1).max(200),
+    /** The member being edited, whose own number doesn't count. */
+    excludeId: objectId.optional(),
+  }),
+});
+
 // ─── Portal: officers (counsellor only) ────────────────────────────────────
 
 /** Presidents and secretaries are picked from the chapter's members. */
@@ -113,6 +131,8 @@ export const assignCounsellorSchema = z.object({
   body: accountDetails.extend({
     /** Shown on the public site's counsellors list. */
     photo: z.string().trim().url().optional().nullable(),
+    /** Chapter the counsellor counts in. Empty → the church's default chapter. */
+    chapterId: objectId.optional().nullable(),
   }),
 });
 
@@ -258,7 +278,7 @@ export const adminMemberListSchema = z.object({
     chapterId: objectId.optional(),
     rankId: objectId.optional(),
     status: z.enum(["active", "inactive", "transferred"]).optional(),
-    memberType: z.enum(["ambassador", "counsellor"]).optional(),
+    memberType: z.enum(MEMBER_TYPES).optional(),
     page: z.coerce.number().int().min(1).optional(),
     limit: z.coerce.number().int().min(1).max(5000).optional(),
   }),

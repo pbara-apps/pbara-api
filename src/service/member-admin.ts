@@ -4,15 +4,17 @@ import RankDao from "@/dao/rank";
 import { AuditActor, logAudit } from "@/helpers/audit-logger";
 import { httpError } from "@/helpers/http-error";
 import { cleanName, toNameKey } from "@/helpers/member-utils";
+import { normalizeRanNumber, ranChangeNote } from "@/helpers/ran-number";
 import type { AmbassadorStatus, MemberType } from "@/models/ambassador";
 import MemberService, { type MemberInput } from "@/service/member";
 import NotificationService from "@/service/notification";
+import RanNumberService from "@/service/ran-number";
 
 /**
  * Association-side member records: the full directory of members across
  * every church and chapter, with corrections that chapters can't make
- * themselves (e.g. name and date of birth after approval) and the
- * active ⇄ inactive status.
+ * themselves (e.g. name and date of birth after approval, or a RAN number
+ * already on record) and the active ⇄ inactive status.
  */
 
 export type AdminMemberUpdate = {
@@ -23,6 +25,7 @@ export type AdminMemberUpdate = {
   guardianName?: string | null;
   guardianPhone?: string | null;
   photo?: string | null;
+  ranNumber?: string | null;
 };
 
 const MAX_PAGE_SIZE = 5000; // large enough for a full Excel export
@@ -73,13 +76,22 @@ const MemberAdminService = {
     return created;
   },
 
+  /** Live check for the forms: which RAN numbers are taken, and by whom. */
+  async checkRanNumbers(ranNumbers: string[], excludeId?: string) {
+    return await RanNumberService.findConflicts(ranNumbers, { excludeId });
+  },
+
   async get(id: string) {
     const member = await AmbassadorDao.findById(id);
     if (!member) throw httpError(404, "Member not found");
     return member;
   },
 
-  /** Corrects any detail. Changing the rank also adds it to the rank history. */
+  /**
+   * Corrects any detail, for any member (leaders included). Changing the
+   * rank also adds it to the rank history; a RAN number must not belong to
+   * anyone else.
+   */
   async update(id: string, input: AdminMemberUpdate, actor: AuditActor) {
     const member = await MemberAdminService.get(id);
     const changes: Record<string, unknown> = {};
@@ -90,6 +102,15 @@ const MemberAdminService = {
     if (input.dateOfBirth !== undefined) changes.dateOfBirth = input.dateOfBirth ? new Date(input.dateOfBirth) : null;
     for (const key of ["phone", "guardianName", "guardianPhone", "photo"] as const) {
       if (input[key] !== undefined) changes[key] = input[key]?.trim() || null;
+    }
+    let ranNote: string | null = null;
+    if (input.ranNumber !== undefined) {
+      const next = normalizeRanNumber(input.ranNumber);
+      ranNote = ranChangeNote(member.ranNumber, next);
+      if (ranNote) {
+        if (next) await RanNumberService.assertAvailable([{ ranNumber: next, label: member.fullName }], { excludeId: id });
+        changes.ranNumber = next;
+      }
     }
     if (input.rankId) {
       if ((await RankDao.countByIds([input.rankId])) !== 1) throw httpError(400, "Invalid rank");
@@ -108,14 +129,14 @@ const MemberAdminService = {
         ];
       }
     }
-    const updated = await AmbassadorDao.update(id, changes);
+    const updated = await RanNumberService.guardSave(() => AmbassadorDao.update(id, changes));
     await logAudit({
       action: "updated",
       entityType: "member",
       entityId: id,
       entityTitle: updated?.fullName ?? member.fullName,
       actor,
-      detail: "Details corrected by the association",
+      detail: ["Details corrected by the association", ranNote].filter(Boolean).join(" · "),
     });
     return updated;
   },

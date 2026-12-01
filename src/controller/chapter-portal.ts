@@ -112,6 +112,11 @@ const ChapterPortalController = {
     res.status(200).json({ message: "Members fetched successfully", data });
   }),
 
+  checkRanNumbers: asyncHandler(async (req, res) => {
+    const data = await MemberService.checkRanNumbers(getPortalUser(req), req.body.ranNumbers, req.body.excludeId);
+    res.status(200).json({ message: "RAN numbers checked", data });
+  }),
+
   getMember: asyncHandler(async (req, res) => {
     const data = await MemberService.getMember(getPortalUser(req), req.params.id as string);
     res.status(200).json({ message: "Member fetched successfully", data });

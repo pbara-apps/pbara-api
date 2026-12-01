@@ -4,7 +4,7 @@ import AchievementService from "@/service/achievement";
 import ChapterRequestService from "@/service/chapter-request";
 import MemberAdminService from "@/service/member-admin";
 import MembershipOverviewService from "@/service/membership-overview";
-import type { AmbassadorStatus } from "@/models/ambassador";
+import type { AmbassadorStatus, MemberType } from "@/models/ambassador";
 import PortalAccountService from "@/service/portal-account";
 import RecruitmentService from "@/service/recruitment";
 import TransferService from "@/service/transfer";
@@ -72,7 +72,7 @@ const ChapterAdminController = {
       chapterId: q.chapterId as string | undefined,
       rankId: q.rankId as string | undefined,
       status: q.status as AmbassadorStatus | undefined,
-      memberType: q.memberType as "ambassador" | "counsellor" | undefined,
+      memberType: q.memberType as MemberType | undefined,
       page: q.page ? Number(q.page) : undefined,
       limit: q.limit ? Number(q.limit) : undefined,
     });
@@ -85,6 +85,10 @@ const ChapterAdminController = {
       message: `${count} member${count === 1 ? "" : "s"} sent to the Recruitment Board`,
       data,
     });
+  }),
+  checkRanNumbers: asyncHandler(async (req, res) => {
+    const data = await MemberAdminService.checkRanNumbers(req.body.ranNumbers, req.body.excludeId);
+    res.status(200).json({ message: "RAN numbers checked", data });
   }),
   getMember: asyncHandler(async (req, res) => {
     const data = await MemberAdminService.get(req.params.id as string);

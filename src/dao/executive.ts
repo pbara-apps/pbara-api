@@ -1,7 +1,16 @@
 import ExecutiveModel from "@/models/executive";
-import { ExecutiveTypes } from "@/types/_types";
 
 const POPULATE_FIELDS = ["church", "office", "rank"] as const;
+
+/** Admin views also show the linked member record and its chapter (never on the public site). */
+const ADMIN_POPULATE = [
+  ...POPULATE_FIELDS,
+  {
+    path: "member",
+    select: "fullName memberId ranNumber memberType status chapter",
+    populate: { path: "chapter", select: "name" },
+  },
+];
 
 /**
  * Old login fields that may still be on executive records from before
@@ -10,16 +19,16 @@ const POPULATE_FIELDS = ["church", "office", "rank"] as const;
 const HIDDEN = "-password -role -is_finance";
 
 const ExecutiveDao = {
-  async createExecutive(officer: ExecutiveTypes) {
+  async createExecutive(officer: Record<string, unknown>) {
     const created = await ExecutiveModel.create(officer);
     return await ExecutiveModel.findById(created._id)
       .select(HIDDEN)
-      .populate([...POPULATE_FIELDS])
+      .populate(ADMIN_POPULATE)
       .exec();
   },
   async findAll() {
     return await ExecutiveModel.find()
-      .select(HIDDEN).populate([...POPULATE_FIELDS]).exec();
+      .select(HIDDEN).populate(ADMIN_POPULATE).exec();
   },
   async findByEmail(email: string) {
     return await ExecutiveModel.findOne({ email })
@@ -28,14 +37,23 @@ const ExecutiveDao = {
   async findById(id: string) {
     return await ExecutiveModel.findById(id)
       .select(HIDDEN)
-      .populate([...POPULATE_FIELDS])
+      .populate(ADMIN_POPULATE)
       .exec();
   },
-  async updateExecutive(id: string, officer: Partial<ExecutiveTypes>) {
+  async updateExecutive(id: string, officer: Record<string, unknown>) {
     return await ExecutiveModel.findByIdAndUpdate(id, officer, { returnDocument: "after" })
       .select(HIDDEN)
-      .populate([...POPULATE_FIELDS])
+      .populate(ADMIN_POPULATE)
       .exec();
+  },
+  /** Linked member ids of the given executives. */
+  async findMemberIds(ids: string[]) {
+    const rows = await ExecutiveModel.find({ _id: { $in: ids }, member: { $ne: null } }).select("member").lean().exec();
+    return rows.map((r) => String(r.member));
+  },
+  /** Whether another executive profile (not in `exceptIds`) links this member record. */
+  async isMemberLinkedElsewhere(memberId: string, exceptIds: string[]) {
+    return Boolean(await ExecutiveModel.exists({ member: memberId, _id: { $nin: exceptIds } }));
   },
   async deleteExecutive(id: string) {
     return await ExecutiveModel.findByIdAndDelete(id).exec();

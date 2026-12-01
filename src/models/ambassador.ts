@@ -15,12 +15,23 @@ import mongoose from "mongoose";
  *
  * Member types:
  * - ambassador: a boy in a chapter (needs a chapter and a rank).
- * - counsellor: the adult counsellor of a church. Church-wide, so no
- *   chapter or rank; created active when the counsellor is assigned. They
- *   count in church and association totals, not in chapter totals.
+ * - counsellor: the adult counsellor of a church, created active when the
+ *   counsellor is assigned.
+ * - executive: an association executive who isn't already an ambassador,
+ *   created active with the executive profile (see service/executive.ts).
+ *
+ * Counsellors and executives are "leaders": they belong to a chapter of
+ * their church (the default chapter unless the association picks another),
+ * so they count in that chapter's totals and appear in its member list.
+ * Their records are managed by the association, not by the chapter.
+ * Rank is optional for leaders.
  */
-export const MEMBER_TYPES = ["ambassador", "counsellor"] as const;
+export const MEMBER_TYPES = ["ambassador", "counsellor", "executive"] as const;
 export type MemberType = (typeof MEMBER_TYPES)[number];
+export const LEADER_TYPES = ["counsellor", "executive"] as const satisfies readonly MemberType[];
+
+/** Counsellors and executives: records the association manages, not the chapter. */
+export const isLeaderType = (type?: string | null) => (LEADER_TYPES as readonly string[]).includes(type ?? "");
 export const AMBASSADOR_STATUSES = [
   "pending",
   "active",
@@ -58,6 +69,12 @@ const ambassadorSchema = new mongoose.Schema(
     memberType: { type: String, enum: MEMBER_TYPES, default: "ambassador" },
     /** e.g. PBARA-000123. Given on approval; null while pending. */
     memberId: { type: String, default: null },
+    /**
+     * Royal Ambassadors of Nigeria member ID, e.g. RAN/NAT-0012 (see
+     * helpers/ran-number.ts). Optional; unique across the association.
+     * When set it is the ID shown first, ahead of `memberId`.
+     */
+    ranNumber: { type: String, default: null },
     fullName: { type: String, required: true, trim: true },
     /** Lower-case name with single spaces, used for the duplicate check. */
     nameKey: { type: String, required: true },
@@ -73,7 +90,7 @@ const ambassadorSchema = new mongoose.Schema(
       ref: "Rank",
       default: null,
       required: function (this: { memberType?: string }) {
-        return this.memberType !== "counsellor";
+        return !isLeaderType(this.memberType);
       },
     },
     rankHistory: { type: [rankProgressSchema], default: [] },
@@ -89,7 +106,7 @@ const ambassadorSchema = new mongoose.Schema(
       ref: "Chapter",
       default: null,
       required: function (this: { memberType?: string }) {
-        return this.memberType !== "counsellor";
+        return !isLeaderType(this.memberType);
       },
     },
     status: {
@@ -124,6 +141,10 @@ const ambassadorSchema = new mongoose.Schema(
 ambassadorSchema.index(
   { memberId: 1 },
   { unique: true, partialFilterExpression: { memberId: { $type: "string" } } },
+);
+ambassadorSchema.index(
+  { ranNumber: 1 },
+  { unique: true, partialFilterExpression: { ranNumber: { $type: "string" } } },
 );
 ambassadorSchema.index({ chapter: 1, status: 1 });
 ambassadorSchema.index({ church: 1, status: 1 });

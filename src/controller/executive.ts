@@ -1,3 +1,4 @@
+import { getActor } from "@/helpers/request-actor";
 import ExecutiveService from "@/service/executive";
 import { NextFunction, Request, Response } from "express";
 
@@ -5,7 +6,7 @@ const ExecutiveController = {
   async createExecutive(req: Request, res: Response, next: NextFunction) {
     const executiveBody = req.body;
     try {
-      const executive = await ExecutiveService.createExecutive(executiveBody);
+      const executive = await ExecutiveService.createExecutive(executiveBody, getActor(req));
       return res
         .status(201)
         .json({ message: "Executive created successfully", data: executive });
@@ -20,6 +21,7 @@ const ExecutiveController = {
       const executive = await ExecutiveService.updateExecutive(
         id as string,
         executiveBody,
+        getActor(req),
       );
       return res
         .status(201)

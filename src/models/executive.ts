@@ -4,6 +4,10 @@ import mongoose from "mongoose";
  * Executive — a public leadership profile (office, church, years, bio).
  * It is NOT a login: admin portal access lives on Account, which can link
  * to an executive (see models/account.ts).
+ *
+ * Every executive is also a member of their church: `member` links to an
+ * existing member record (e.g. an ambassador or counsellor), or to an
+ * executive member record created for them (see service/executive.ts).
  */
 
 const executiveSchema = new mongoose.Schema(
@@ -37,6 +41,12 @@ const executiveSchema = new mongoose.Schema(
     rank_id: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Rank",
+      default: null,
+    },
+    /** The executive's member record, which places them in a chapter of their church. */
+    member: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Ambassador",
       default: null,
     },
     start_year: {
@@ -89,6 +99,8 @@ executiveSchema.virtual("rank", {
   foreignField: "_id",
   justOne: true,
 });
+
+executiveSchema.index({ member: 1 });
 
 const ExecutiveModel = mongoose.model("Executive", executiveSchema);
 

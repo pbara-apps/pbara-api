@@ -21,6 +21,7 @@ import {
   assignCounsellorSchema,
   churchIdSchema,
   memberIdSchema,
+  ranCheckSchema,
   recruitmentListSchema,
   reviewNoteSchema,
 } from "@/schema/chapter-portal";
@@ -89,6 +90,7 @@ router.get("/overview", [requireAuth, canViewBoard, ChapterAdminController.overv
 // Added members start pending and go to the Recruitment Board.
 router.get("/members", [requireAuth, canViewBoard, validate(adminMemberListSchema), ChapterAdminController.listMembers]);
 router.post("/members", [requireAuth, adminOrSuperAdmin, validate(addMembersSchema), ChapterAdminController.addMembers]);
+router.post("/members/ran-check", [requireAuth, adminOrSuperAdmin, validate(ranCheckSchema), ChapterAdminController.checkRanNumbers]);
 router.get("/members/:id", [requireAuth, canViewBoard, validate(memberIdSchema), ChapterAdminController.getMember]);
 router.patch("/members/:id", [
   requireAuth,

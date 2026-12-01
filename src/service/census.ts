@@ -38,7 +38,8 @@ const CensusService = {
       throw httpError(409, `The ${input.year} census for ${chapter.name} has already been submitted`);
     }
 
-    const active = await AmbassadorDao.list({ chapterIds: [input.chapterId], statuses: ["active"] });
+    // Leaders (counsellors, executives) are confirmed by the association, not the census.
+    const active = await AmbassadorDao.list({ chapterIds: [input.chapterId], statuses: ["active"], memberType: "ambassador" });
     const activeIds = new Set(active.map((m) => String(m._id)));
     const removed = input.removed.filter((r) => activeIds.has(r.memberId));
     if (removed.length !== input.removed.length) throw httpError(400, "Some members are not active in this chapter");

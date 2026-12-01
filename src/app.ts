@@ -47,6 +47,7 @@ app.use(
     },
   }),
 );
+app.set("trust proxy", 1); // trust first proxy
 app.use("/auth/login", authLimiter);
 app.use("/chapter-portal/auth/login", authLimiter);
 app.use("/auth/forgot-password", authLimiter);

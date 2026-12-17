@@ -22,7 +22,8 @@ export type AuditEntityType =
   | "transfer"
   | "announcement"
   | "meeting"
-  | "census";
+  | "census"
+  | "ranking";
 
 export type AuditActor = {
   id?: string;

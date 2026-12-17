@@ -41,6 +41,7 @@ export type AdminAccessInput = {
   role: AdminRole;
   executive?: string | null;
   is_finance?: boolean;
+  is_ranking?: boolean;
 };
 
 export type ChapterAccessInput = {
@@ -82,7 +83,13 @@ const hasLiveAccess = (a: AccountDoc) => Boolean(a.isActive && (a.admin?.active 
 /** Finance access needs a linked executive (Financial Secretary / Treasurer). */
 function cleanAdminAccess(input: AdminAccessInput) {
   const executive = input.executive ?? null;
-  return { role: input.role, executive, is_finance: Boolean(executive && input.is_finance), active: true };
+  return {
+    role: input.role,
+    executive,
+    is_finance: Boolean(executive && input.is_finance),
+    is_ranking: Boolean(input.is_ranking),
+    active: true,
+  };
 }
 
 /** Client-facing view of an account (never includes passwords). */
@@ -105,6 +112,7 @@ export function toPublicAccount(account: AccountDoc) {
       ? {
           role: account.admin.role,
           isFinance: Boolean(account.admin.executive && account.admin.is_finance),
+          isRanking: Boolean(account.admin.is_ranking),
           active: account.admin.active,
           executiveId: execId,
           executive:
@@ -267,6 +275,7 @@ const AccountService = {
       phone?: string;
       role: AdminRole;
       is_finance?: boolean;
+      is_ranking?: boolean;
     },
     actor: AuditActor,
   ) {
@@ -293,7 +302,7 @@ const AccountService = {
       name,
       email,
       phone,
-      admin: { role: input.role, executive, is_finance: input.is_finance },
+      admin: { role: input.role, executive, is_finance: input.is_finance, is_ranking: input.is_ranking },
       accessTitle: adminAccessTitle(input.role),
       conflictMessage: (a) => `${a.name} (${a.email}) already has admin access`,
     });
@@ -316,10 +325,16 @@ const AccountService = {
     };
   },
 
-  /** Changes role, finance access, linked executive, or turns admin access off/on. */
+  /** Changes role, finance or ranking access, linked executive, or turns admin access off/on. */
   async updateAdminAccess(
     id: string,
-    changes: { role?: AdminRole; is_finance?: boolean; active?: boolean; executiveId?: string | null },
+    changes: {
+      role?: AdminRole;
+      is_finance?: boolean;
+      is_ranking?: boolean;
+      active?: boolean;
+      executiveId?: string | null;
+    },
     actor: AuditActor,
   ) {
     const account = await getAdminAccountOrThrow(id);
@@ -349,13 +364,22 @@ const AccountService = {
     const role = changes.role ?? current.role;
     const active = changes.active ?? current.active;
     await AccountDao.update(id, {
-      admin: { role, executive, is_finance: Boolean(executive && wantsFinance), active },
+      admin: {
+        role,
+        executive,
+        is_finance: Boolean(executive && wantsFinance),
+        is_ranking: changes.is_ranking ?? Boolean(current.is_ranking),
+        active,
+      },
     });
 
     const notes: string[] = [];
     if (changes.role && changes.role !== current.role) notes.push(`role → ${ADMIN_ROLE_LABELS[role]}`);
     if (changes.is_finance !== undefined && changes.is_finance !== current.is_finance) {
       notes.push(changes.is_finance ? "finance access given" : "finance access removed");
+    }
+    if (changes.is_ranking !== undefined && changes.is_ranking !== Boolean(current.is_ranking)) {
+      notes.push(changes.is_ranking ? "ranking access given" : "ranking access removed");
     }
     if (changes.active !== undefined && changes.active !== current.active) {
       notes.push(changes.active ? "admin access restored" : "admin access removed");

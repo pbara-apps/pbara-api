@@ -31,6 +31,7 @@ const auditLogSchema = new mongoose.Schema(
         "announcement",
         "meeting",
         "census",
+        "ranking",
       ],
     },
     entity_id: { type: String, default: null },

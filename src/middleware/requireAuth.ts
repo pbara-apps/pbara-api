@@ -24,6 +24,7 @@ async function loadAdmin(req: Request, res: Response, next: NextFunction, allowT
       name: account.name,
       role: account.admin.role,
       isFinance: Boolean(account.admin.executive && account.admin.is_finance),
+      isRanking: Boolean(account.admin.is_ranking),
       executiveId: account.admin.executive ? String(account.admin.executive) : undefined,
       hasChangedPassword: account.has_changed_password,
       aliases: (account.aliases ?? []).map(String),

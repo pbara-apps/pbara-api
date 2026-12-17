@@ -54,6 +54,7 @@ async function buildAdminProfile(account: AccountDoc) {
     status: (execData.status as string | undefined) ?? "active",
     role: account.admin!.role,
     is_finance: Boolean(executiveId && account.admin!.is_finance),
+    is_ranking: Boolean(account.admin!.is_ranking),
     has_changed_password: account.has_changed_password,
   };
 }

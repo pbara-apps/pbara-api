@@ -26,6 +26,9 @@ export const DueDao = {
   async deleteById(id: string) {
     return await DueModel.findByIdAndDelete(id).exec();
   },
+  async update(id: string, data: Record<string, unknown>) {
+    return await DueModel.findByIdAndUpdate(id, data, { returnDocument: "after" }).exec();
+  },
 };
 
 export const BillDao = {
@@ -66,6 +69,16 @@ export const BillDao = {
   },
   async deleteByDue(dueId: string) {
     return await BillModel.deleteMany({ due: dueId }).exec();
+  },
+  async deleteById(id: string) {
+    return await BillModel.findByIdAndDelete(id).exec();
+  },
+  /** The one bill a chapter has for a due (ranking fees), if any. */
+  async findByDueAndChapter(dueId: string, chapterId: string) {
+    return await BillModel.findOne({ due: dueId, billTo: "chapter", chapter: chapterId }).exec();
+  },
+  async setDueDateForDue(dueId: string, dueDate: Date) {
+    return await BillModel.updateMany({ due: dueId }, { dueDate }).exec();
   },
 };
 

@@ -67,6 +67,16 @@ const NotificationService = {
     }
   },
 
+  /** Every ranking officer (they run the ranking examination). */
+  async notifyRankingOfficers(content: NotificationContent) {
+    try {
+      const ids = await AccountDao.findRankingOfficerIds();
+      await send(ids.map((id) => ({ type: "executive", id })), content);
+    } catch (error) {
+      console.error("[Notification] ranking officer lookup failed:", error);
+    }
+  },
+
   /** Every super admin and admin (e.g. registration issues they should look at). */
   async notifyAdmins(content: NotificationContent) {
     try {

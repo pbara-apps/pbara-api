@@ -211,6 +211,9 @@ const FinanceService = {
   async deleteDue(id: string, actor: AuditActor) {
     const due = await DueDao.findById(id);
     if (!due) throw httpError(404, "Due not found");
+    if (due.rankingSession) {
+      throw httpError(409, "This is the ranking examination fee. Ranking manages it, so it can't be deleted here");
+    }
     const bills = await BillDao.findByDue(id);
     if ((await PaymentDao.countByDue(bills.map((b) => String(b._id)))) > 0) {
       throw httpError(409, "Payments have been made against this due, so it can't be deleted");

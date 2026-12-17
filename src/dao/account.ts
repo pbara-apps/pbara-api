@@ -68,6 +68,12 @@ const AccountDao = {
       await AccountModel.find({ ...ACTIVE_ADMIN, "admin.is_finance": true }).select("_id").lean().exec(),
     );
   },
+  /** Ids of every active ranking officer. */
+  async findRankingOfficerIds() {
+    return ids(
+      await AccountModel.find({ ...ACTIVE_ADMIN, "admin.is_ranking": true }).select("_id").lean().exec(),
+    );
+  },
   /** Executive ids that already have a login (to hide them from "create from executive"). */
   async findLinkedExecutiveIds() {
     const docs = await AccountModel.find({ "admin.executive": { $ne: null } })

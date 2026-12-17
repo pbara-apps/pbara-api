@@ -22,6 +22,7 @@ import chapterAdminRoutes from "./chapter-admin";
 import notificationRoutes from "./notification";
 import financeRoutes from "./finance";
 import engagementRoutes from "./engagement";
+import rankingRoutes from "./ranking";
 
 const router = express.Router();
 
@@ -52,6 +53,7 @@ router.use("/chapter-admin", chapterAdminRoutes);
 router.use("/notifications", notificationRoutes);
 router.use("/finance", financeRoutes);
 router.use("/engagement", engagementRoutes);
+router.use("/ranking", rankingRoutes);
 
 router.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
   process.env.NODE_ENV !== "production" && console.error("[API Error]", err);

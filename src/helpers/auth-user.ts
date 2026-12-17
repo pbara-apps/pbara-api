@@ -14,6 +14,8 @@ export type AuthUser = {
   role: ExecutiveRole;
   /** Financial Secretary / Treasurer. */
   isFinance: boolean;
+  /** Ranking officer (runs the ranking examination). */
+  isRanking: boolean;
   /** Linked executive profile, if any. */
   executiveId?: string;
   office?: string;
@@ -32,6 +34,7 @@ export function getAuthUser(req: Request): AuthUser | null {
     name: String(decoded.data.name ?? ""),
     role: (decoded.data.role as ExecutiveRole) ?? "viewer",
     isFinance: decoded.data.isFinance === true,
+    isRanking: decoded.data.isRanking === true,
     executiveId: decoded.data.executiveId,
     office: decoded.data.office ? String(decoded.data.office) : undefined,
     church: decoded.data.church ? String(decoded.data.church) : undefined,

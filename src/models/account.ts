@@ -31,6 +31,8 @@ const adminAccessSchema = new mongoose.Schema(
     executive: { type: mongoose.Schema.Types.ObjectId, ref: "Executive", default: null },
     /** Financial Secretary / Treasurer. Only allowed when `executive` is set. */
     is_finance: { type: Boolean, default: false },
+    /** Ranking officer: runs the yearly ranking examination. Any admin account can hold it. */
+    is_ranking: { type: Boolean, default: false },
     /** False when admin access was removed. The rest of the account still works. */
     active: { type: Boolean, default: true },
   },

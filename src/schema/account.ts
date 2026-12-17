@@ -15,6 +15,7 @@ export const createAdminAccountSchema = z.object({
       phone: z.string().trim().max(30).optional(),
       role: z.enum(ADMIN_ROLES),
       is_finance: z.boolean().optional(),
+      is_ranking: z.boolean().optional(),
     })
     .refine((b) => b.executiveId || (b.name && b.email), {
       message: "Pick an executive, or enter a name and email",
@@ -26,6 +27,7 @@ export const updateAdminAccessSchema = z.object({
   body: z.object({
     role: z.enum(ADMIN_ROLES).optional(),
     is_finance: z.boolean().optional(),
+    is_ranking: z.boolean().optional(),
     active: z.boolean().optional(),
     executiveId: objectId.nullable().optional(),
   }),

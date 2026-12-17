@@ -26,8 +26,25 @@ export const RankingController = {
   }),
   setStage: asyncHandler(async (req, res) => {
     const data = await RankingService.setStage(req.params.id as string, req.body.stage, getActor(req));
-    const message = req.body.stage === "registration_open" ? "Registration is open" : "Registration is closed";
+    const message =
+      req.body.stage === "registration_open"
+        ? "Registration is open"
+        : req.body.stage === "results_entry"
+          ? "Results entry started"
+          : "Registration is closed";
     res.status(200).json({ message, data });
+  }),
+  recordResults: asyncHandler(async (req, res) => {
+    const data = await RankingService.recordResults(req.params.id as string, req.body.rows, getActor(req));
+    res.status(200).json({ message: `Results saved for ${data.updated} candidate(s)`, data });
+  }),
+  recordResult: asyncHandler(async (req, res) => {
+    await RankingService.recordResult(req.params.id as string, req.body, getActor(req));
+    res.status(200).json({ message: "Result saved", data: null });
+  }),
+  publish: asyncHandler(async (req, res) => {
+    const data = await RankingService.publish(req.params.id as string, getActor(req));
+    res.status(200).json({ message: "Results published", data });
   }),
   removeRegistration: asyncHandler(async (req, res) => {
     await RankingService.removeRegistration(req.params.id as string, getActor(req));

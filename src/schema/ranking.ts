@@ -14,6 +14,7 @@ const sessionFields = {
   examDate: isoDate.optional().nullable(),
   venue: z.string().trim().max(200).optional().nullable(),
   instructions: z.string().trim().max(2000).optional().nullable(),
+  passMark: z.number().min(0, "The pass mark is out of 100").max(100, "The pass mark is out of 100").optional().nullable(),
 };
 
 export const createSessionSchema = z.object({ body: z.object(sessionFields) });
@@ -27,10 +28,27 @@ export const sessionIdSchema = z.object({ params: idParam });
 
 export const setStageSchema = z.object({
   params: idParam,
-  body: z.object({ stage: z.enum(["registration_open", "registration_closed"]) }),
+  body: z.object({ stage: z.enum(["registration_open", "registration_closed", "results_entry"]) }),
 });
 
 export const registrationIdSchema = z.object({ params: idParam });
+
+const result = {
+  attended: z.boolean(),
+  score: z.number().min(0, "Scores are out of 100").max(100, "Scores are out of 100").optional().nullable(),
+};
+
+export const recordResultsSchema = z.object({
+  params: idParam,
+  body: z.object({
+    rows: z
+      .array(z.object({ candidateNumber: z.string().trim().min(1, "Candidate number missing").max(30), ...result }))
+      .min(1, "The file has no results")
+      .max(5000),
+  }),
+});
+
+export const recordResultSchema = z.object({ params: idParam, body: z.object(result) });
 
 const paymentProof = z.object({
   proofUrl: z.string().trim().url("Upload the proof of payment"),

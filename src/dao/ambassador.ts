@@ -163,6 +163,22 @@ const AmbassadorDao = {
       .lean()
       .exec();
   },
+  /** Moves members up to a new rank: it becomes their current rank and the last history entry. */
+  async promote(promotions: { id: string; rank: string; dateReached: Date }[]) {
+    if (promotions.length === 0) return;
+    await AmbassadorModel.bulkWrite(
+      promotions.map((p) => ({
+        updateOne: {
+          filter: { _id: new mongoose.Types.ObjectId(p.id) },
+          // $push into the rank history isn't expressible in mongoose's bulk-write types.
+          update: {
+            $set: { rank: new mongoose.Types.ObjectId(p.rank) },
+            $push: { rankHistory: { rank: new mongoose.Types.ObjectId(p.rank), dateReached: p.dateReached, proofUrl: null } },
+          } as never,
+        },
+      })),
+    );
+  },
   async update(id: string, data: Record<string, unknown>) {
     return await AmbassadorModel.findByIdAndUpdate(id, data, { returnDocument: "after" })
       .populate(POPULATE)

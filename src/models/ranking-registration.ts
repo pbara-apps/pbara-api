@@ -22,6 +22,15 @@ const rankingRegistrationSchema = new mongoose.Schema(
     /** The batch payment covering this candidate; null when the session is free. */
     payment: { type: mongoose.Schema.Types.ObjectId, ref: "Payment", default: null },
     registeredBy: { type: mongoose.Schema.Types.ObjectId, ref: "Account", default: null },
+    // ── Results (from results entry onwards) ──
+    /** null until recorded. An absent candidate has no score. */
+    attended: { type: Boolean, default: null },
+    /** Total score out of 100. */
+    score: { type: Number, default: null, min: 0, max: 100 },
+    /** Set when results are published. */
+    result: { type: String, enum: ["passed", "failed", "absent", null], default: null },
+    /** True when publishing moved him up to his exam rank. */
+    promoted: { type: Boolean, default: false },
   },
   { timestamps: true },
 );

@@ -30,7 +30,13 @@ import PaymentAccountService from "@/service/payment-account";
  *    and attaches the proof. That is a Payment (with `rankingSession`, no
  *    bill) that finance verifies or rejects in its payments queue.
  * 4. Registration closes on the deadline (end of day) or when the ranking
- *    officer closes it. Results come in phase 2.
+ *    officer closes it.
+ * 5. Results entry: the ranking officer records attendance and one total
+ *    score (out of 100) per candidate, by uploading the results template or
+ *    one at a time, and sets the pass mark.
+ * 6. Publishing marks each candidate passed / failed / absent, promotes
+ *    those who passed to their exam rank, locks the marks and tells each
+ *    chapter how its candidates did.
  */
 
 export type SessionInput = {
@@ -41,7 +47,11 @@ export type SessionInput = {
   examDate?: string | null;
   venue?: string | null;
   instructions?: string | null;
+  passMark?: number | null;
 };
+
+export type ResultInput = { attended: boolean; score?: number | null };
+export type ResultRow = ResultInput & { candidateNumber: string };
 
 export type RegisterEntry = { memberId: string; lastRankId?: string | null };
 export type PaymentProof = { proofUrl: string; paidOn: string; reference?: string | null };
@@ -143,6 +153,42 @@ async function correctLastRank(
   });
 }
 
+type ResultFields = { attended?: boolean | null; score?: number | null };
+
+/** What a candidate's result is (or will be) under a pass mark; null while his result isn't recorded. */
+function resultOf(r: ResultFields, passMark: number | null) {
+  if (r.attended === false) return "absent" as const;
+  if (r.attended !== true || r.score == null || passMark == null) return null;
+  return r.score >= passMark ? ("passed" as const) : ("failed" as const);
+}
+
+const hasResult = (r: ResultFields) => r.attended === false || (r.attended === true && r.score != null);
+
+/** Checks one result and turns it into the fields saved on the registration. */
+function resultFields(input: ResultInput, label: string) {
+  if (!input.attended) return { attended: false, score: null };
+  if (input.score == null) throw httpError(400, `Enter a score for ${label}, or mark him absent`);
+  return { attended: true, score: input.score };
+}
+
+async function getResultsSessionOrThrow(id: string) {
+  const session = await getSessionOrThrow(id);
+  if (session.stage === "published" || session.stage === "archived") throw httpError(409, "Results are published and locked");
+  if (session.stage !== "results_entry") throw httpError(409, "Start results entry first");
+  return session;
+}
+
+/** Results progress, and what publishing would give under the current pass mark. */
+function resultsSummary(registrations: (ResultFields & { result?: string | null })[], passMark: number | null, published: boolean) {
+  const counts = { recorded: 0, passed: 0, failed: 0, absent: 0 };
+  for (const r of registrations) {
+    if (hasResult(r)) counts.recorded += 1;
+    const result = published ? r.result : resultOf(r, passMark);
+    if (result === "passed" || result === "failed" || result === "absent") counts[result] += 1;
+  }
+  return { total: registrations.length, ...counts };
+}
+
 /** Totals for the admin overview: candidates by exam rank and fee collection. */
 function summarise(registrations: { examRank?: unknown; chapter?: unknown }[], payments: PaymentRow[], fee: number) {
   const byRank = new Map<string, { rank: string; order: number; count: number }>();
@@ -206,6 +252,7 @@ const RankingService = {
 
     const changes: Record<string, unknown> = {};
     if (input.year !== undefined) changes.year = input.year;
+    if (input.passMark !== undefined) changes.passMark = input.passMark;
     if (input.title !== undefined) changes.title = emptyToNull(input.title) ?? `${input.year ?? session.year} Ranking Examination`;
     if (input.fee !== undefined) changes.fee = input.fee;
     if (input.registrationDeadline !== undefined) changes.registrationDeadline = endOfDay(input.registrationDeadline);
@@ -230,9 +277,20 @@ const RankingService = {
    * Moves a session between the registration stages:
    * draft → open, open → closed, closed → open (reopen).
    */
-  async setStage(id: string, stage: Extract<RankingStage, "registration_open" | "registration_closed">, actor: AuditActor) {
+  async setStage(
+    id: string,
+    stage: Extract<RankingStage, "registration_open" | "registration_closed" | "results_entry">,
+    actor: AuditActor,
+  ) {
     const session = await getSessionOrThrow(id);
     const from = session.stage;
+
+    if (stage === "results_entry") {
+      if (from !== "registration_closed") throw httpError(409, "Close registration before entering results");
+      const updated = await RankingSessionDao.update(id, { stage, resultsStartedAt: session.resultsStartedAt ?? new Date() });
+      await logAudit({ action: "updated", entityType: "ranking", entityId: id, entityTitle: session.title, actor, detail: "Results entry started" });
+      return updated;
+    }
 
     if (stage === "registration_open") {
       if (from !== "draft" && from !== "registration_closed") {
@@ -270,7 +328,15 @@ const RankingService = {
       return updated;
     }
 
-    if (from !== "registration_open") throw httpError(409, "Only an open session can be closed");
+    if (from !== "registration_open" && from !== "results_entry") {
+      throw httpError(409, "Only an open session, or one in results entry, can go back to closed");
+    }
+    if (from === "results_entry") {
+      // Back from results entry (e.g. started too early). Recorded marks are kept.
+      const updated = await RankingSessionDao.update(id, { stage });
+      await logAudit({ action: "updated", entityType: "ranking", entityId: id, entityTitle: session.title, actor, detail: "Back to registration closed" });
+      return updated;
+    }
     const updated = await RankingSessionDao.update(id, { stage, closedAt: new Date() });
     await logAudit({ action: "updated", entityType: "ranking", entityId: id, entityTitle: session.title, actor, detail: "Registration closed" });
     return updated;
@@ -309,8 +375,130 @@ const RankingService = {
           ),
         }))
         .sort((a, b) => ((a.chapter as { name?: string })?.name ?? "").localeCompare((b.chapter as { name?: string })?.name ?? "")),
-      summary: summarise(registrations, payments, session.fee),
+      summary: {
+        ...summarise(registrations, payments, session.fee),
+        results: resultsSummary(registrations, session.passMark ?? null, session.stage === "published"),
+      },
     };
+  },
+
+  // ─── Results (ranking officer) ───────────────────────────────────────────
+
+  /**
+   * Saves results from the uploaded template. Rows are matched on candidate
+   * number; all or nothing, so a bad row fails the upload with its number.
+   * Candidates not in the file keep what they had.
+   */
+  async recordResults(sessionId: string, rows: ResultRow[], actor: AuditActor) {
+    const session = await getResultsSessionOrThrow(sessionId);
+    const numbers = rows.map((r) => r.candidateNumber.trim().toUpperCase());
+    const duplicates = [...new Set(numbers.filter((n, i) => numbers.indexOf(n) !== i))];
+    if (duplicates.length) throw httpError(400, `These candidate numbers appear more than once: ${duplicates.slice(0, 10).join(", ")}`);
+
+    const ids = await RankingRegistrationDao.findIdsByCandidateNumbers(sessionId, numbers);
+    const unknown = numbers.filter((n) => !ids.has(n));
+    if (unknown.length) {
+      throw httpError(400, `Not candidates in ${session.title}: ${unknown.slice(0, 10).join(", ")}${unknown.length > 10 ? "…" : ""}`);
+    }
+    const updates = rows.map((r, i) => ({ id: ids.get(numbers[i]) as string, set: resultFields(r, numbers[i]) }));
+    await RankingRegistrationDao.updateMany(updates);
+    await logAudit({
+      action: "updated",
+      entityType: "ranking",
+      entityId: sessionId,
+      entityTitle: session.title,
+      actor,
+      detail: `Results uploaded for ${updates.length} candidate${updates.length === 1 ? "" : "s"}`,
+    });
+    return { updated: updates.length };
+  },
+
+  /** Records or corrects one candidate's result. */
+  async recordResult(registrationId: string, input: ResultInput, actor: AuditActor) {
+    const registration = await RankingRegistrationDao.findById(registrationId);
+    if (!registration) throw httpError(404, "Candidate not found");
+    const session = await getResultsSessionOrThrow(refId(registration.session));
+    const fields = resultFields(input, registration.candidateNumber);
+    await RankingRegistrationDao.update(registrationId, fields);
+    const name = (registration.member as { fullName?: string })?.fullName ?? registration.candidateNumber;
+    await logAudit({
+      action: "updated",
+      entityType: "ranking",
+      entityId: String(session._id),
+      entityTitle: session.title,
+      actor,
+      detail: `${name} (${registration.candidateNumber}): ${fields.attended ? `score ${fields.score}` : "absent"}`,
+    });
+  },
+
+  /**
+   * Publishes the results: each candidate is marked passed / failed /
+   * absent, those who passed move up to their exam rank, the marks lock and
+   * every chapter hears how its candidates did. Needs the pass mark and a
+   * result for every candidate.
+   */
+  async publish(sessionId: string, actor: AuditActor) {
+    const session = await getResultsSessionOrThrow(sessionId);
+    const passMark = session.passMark;
+    if (passMark == null) throw httpError(400, "Set the pass mark before publishing");
+    const registrations = await RankingRegistrationDao.listBySession(sessionId);
+    if (registrations.length === 0) throw httpError(400, "There are no candidates to publish results for");
+    const missing = registrations.filter((r) => !hasResult(r));
+    if (missing.length) {
+      throw httpError(
+        400,
+        `${missing.length} candidate${missing.length === 1 ? " has" : "s have"} no result yet (${missing
+          .slice(0, 5)
+          .map((r) => r.candidateNumber)
+          .join(", ")}${missing.length > 5 ? "…" : ""})`,
+      );
+    }
+
+    const ladder = await getLadder();
+    const orderOf = new Map(ladder.map((r) => [r.id, r.order]));
+    const passed = registrations.filter((r) => resultOf(r, passMark) === "passed");
+    const members = await AmbassadorDao.findByIds(passed.map((r) => refId(r.member)));
+    const currentOrder = new Map(members.map((m) => [String(m._id), orderOf.get(m.rank ? refId(m.rank) : "") ?? -1]));
+    // Promote only boys who aren't already at (or past) the rank they sat for.
+    const promote = passed.filter((r) => (currentOrder.get(refId(r.member)) ?? Infinity) < (orderOf.get(refId(r.examRank)) ?? -1));
+    const promotedIds = new Set(promote.map((r) => String(r._id)));
+    const dateReached = session.examDate ?? new Date();
+
+    await AmbassadorDao.promote(promote.map((r) => ({ id: refId(r.member), rank: refId(r.examRank), dateReached })));
+    await RankingRegistrationDao.updateMany(
+      registrations.map((r) => ({
+        id: String(r._id),
+        set: { result: resultOf(r, passMark), promoted: promotedIds.has(String(r._id)) },
+      })),
+    );
+    const updated = await RankingSessionDao.update(sessionId, { stage: "published", publishedAt: new Date() });
+
+    const summary = resultsSummary(registrations, passMark, false);
+    await logAudit({
+      action: "updated",
+      entityType: "ranking",
+      entityId: sessionId,
+      entityTitle: session.title,
+      actor,
+      detail: `Results published: ${summary.passed} passed, ${summary.failed} failed, ${summary.absent} absent; ${promote.length} promoted`,
+    });
+
+    const byChapter = new Map<string, { church: string; total: number; passed: number }>();
+    for (const r of registrations) {
+      const entry = byChapter.get(refId(r.chapter)) ?? { church: refId(r.church), total: 0, passed: 0 };
+      entry.total += 1;
+      if (resultOf(r, passMark) === "passed") entry.passed += 1;
+      byChapter.set(refId(r.chapter), entry);
+    }
+    for (const [chapterId, c] of byChapter) {
+      await NotificationService.notifyChapterOfficers([chapterId], [c.church], {
+        type: "ranking.results_published",
+        title: `${session.title}: results are out`,
+        message: `${c.passed} of your ${c.total} candidate${c.total === 1 ? "" : "s"} passed. Those who passed have been moved up to their new rank.`,
+        link: "/chapter/ranking",
+      });
+    }
+    return { session: updated, summary: { ...summary, promoted: promote.length } };
   },
 
   /** The ranking officer removes a registration (e.g. registered by mistake). */
@@ -350,7 +538,12 @@ const RankingService = {
       session.fee > 0 ? PaymentAccountService.get() : null,
     ]);
     const canRegister = session.stage === "registration_open" && session.registrationDeadline >= new Date();
-    return { session, canRegister, registrations, payments, paymentAccount };
+    // Chapters see marks only once results are published.
+    const published = session.stage === "published" || session.stage === "archived";
+    const visible = published
+      ? registrations
+      : registrations.map((r) => ({ ...r, attended: null, score: null, result: null, promoted: false }));
+    return { session, canRegister, registrations: visible, payments, paymentAccount };
   },
 
   /**
@@ -536,7 +729,7 @@ const RankingService = {
     await ChapterService.resolveChapterIds(user, refId(payment.chapter));
     if (payment.status !== "rejected") throw httpError(409, "Only a rejected payment can be sent again");
     const session = await getSessionOrThrow(refId(payment.rankingSession));
-    if (session.stage !== "registration_open" && session.stage !== "registration_closed") {
+    if (session.stage === "draft" || session.stage === "published" || session.stage === "archived") {
       throw httpError(409, "Payments for this session are closed");
     }
 

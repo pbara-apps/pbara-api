@@ -4,6 +4,8 @@ import requireRanking from "@/middleware/requireRanking";
 import validate from "@/middleware/validate";
 import {
   createSessionSchema,
+  recordResultSchema,
+  recordResultsSchema,
   registrationIdSchema,
   sessionIdSchema,
   setStageSchema,
@@ -24,7 +26,10 @@ router.get("/sessions/:id", [validate(sessionIdSchema), C.getSession]);
 router.patch("/sessions/:id", [validate(updateSessionSchema), C.updateSession]);
 router.delete("/sessions/:id", [validate(sessionIdSchema), C.deleteSession]);
 router.post("/sessions/:id/stage", [validate(setStageSchema), C.setStage]);
+router.put("/sessions/:id/results", [validate(recordResultsSchema), C.recordResults]);
+router.post("/sessions/:id/publish", [validate(sessionIdSchema), C.publish]);
 
 router.delete("/registrations/:id", [validate(registrationIdSchema), C.removeRegistration]);
+router.put("/registrations/:id/result", [validate(recordResultSchema), C.recordResult]);
 
 export default router;

@@ -10,6 +10,12 @@ import mongoose from "mongoose";
  * the next rank. The fee is paid per candidate when registering, with the
  * proof attached to the registration (see RankingPayment); it is not billed
  * through Dues & Levies.
+ *
+ * After registration closes, the ranking officer starts results entry,
+ * records attendance and one total score (out of 100) per candidate (by
+ * uploading the results template or one at a time) and sets the pass mark.
+ * Publishing marks each candidate passed/failed/absent, promotes those who
+ * passed to their exam rank, locks the marks and tells the chapters.
  */
 export const RANKING_STAGES = [
   "draft",
@@ -34,8 +40,13 @@ const rankingSessionSchema = new mongoose.Schema(
     /** Notes for chapters, e.g. what candidates should bring. */
     instructions: { type: String, default: null, trim: true },
     stage: { type: String, required: true, enum: RANKING_STAGES, default: "draft" },
+    /** Lowest score (out of 100) that passes. Needed before results are published. */
+    passMark: { type: Number, default: null, min: 0, max: 100 },
     openedAt: { type: Date, default: null },
     closedAt: { type: Date, default: null },
+    resultsStartedAt: { type: Date, default: null },
+    /** Results are final from here: passers were promoted and marks are locked. */
+    publishedAt: { type: Date, default: null },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "Account", default: null },
   },
   { timestamps: true },

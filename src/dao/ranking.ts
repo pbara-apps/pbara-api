@@ -84,4 +84,22 @@ export const RankingRegistrationDao = {
   async deleteById(id: string) {
     return await RankingRegistrationModel.findByIdAndDelete(id).exec();
   },
+  /** Candidate number → registration id, for the numbers given that are in the session. */
+  async findIdsByCandidateNumbers(sessionId: string, numbers: string[]) {
+    const rows = await RankingRegistrationModel.find({ session: sessionId, candidateNumber: { $in: numbers } })
+      .select("candidateNumber")
+      .lean()
+      .exec();
+    return new Map(rows.map((r) => [r.candidateNumber, String(r._id)]));
+  },
+  /** Writes many registrations' fields in one round trip. */
+  async updateMany(updates: { id: string; set: Record<string, unknown> }[]) {
+    if (updates.length === 0) return;
+    await RankingRegistrationModel.bulkWrite(
+      updates.map((u) => ({ updateOne: { filter: { _id: u.id }, update: { $set: u.set } } })),
+    );
+  },
+  async update(id: string, data: Record<string, unknown>) {
+    return await RankingRegistrationModel.findByIdAndUpdate(id, data, { returnDocument: "after" }).exec();
+  },
 };

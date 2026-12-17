@@ -33,14 +33,6 @@ export const RankingController = {
     await RankingService.removeRegistration(req.params.id as string, getActor(req));
     res.status(200).json({ message: "Candidate removed", data: null });
   }),
-  verifyPayment: asyncHandler(async (req, res) => {
-    await RankingService.verifyPayment(req.params.id as string, getActor(req));
-    res.status(200).json({ message: "Payment confirmed", data: null });
-  }),
-  rejectPayment: asyncHandler(async (req, res) => {
-    await RankingService.rejectPayment(req.params.id as string, req.body.note, getActor(req));
-    res.status(200).json({ message: "Payment rejected", data: null });
-  }),
 };
 
 export const PortalRankingController = {

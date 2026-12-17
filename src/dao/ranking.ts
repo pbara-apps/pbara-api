@@ -1,10 +1,9 @@
 import { ACTOR_SELECT } from "@/models/account";
-import RankingPaymentModel from "@/models/ranking-payment";
 import RankingRegistrationModel from "@/models/ranking-registration";
 import RankingSessionModel from "@/models/ranking-session";
 import mongoose from "mongoose";
 
-/** Database queries for ranking sessions, registrations and payments. */
+/** Database queries for ranking sessions and registrations (fee payments live in PaymentDao). */
 
 const REGISTRATION_POPULATE = [
   { path: "member", select: "fullName memberId ranNumber photo dateOfBirth" },
@@ -16,12 +15,6 @@ const REGISTRATION_POPULATE = [
   { path: "payment", select: "status amount reviewNote" },
 ];
 
-const PAYMENT_POPULATE = [
-  { path: "church", select: "name" },
-  { path: "chapter", select: "name" },
-  { path: "submittedBy", select: ACTOR_SELECT },
-  { path: "reviewedBy", select: ACTOR_SELECT },
-];
 
 export const RankingSessionDao = {
   async create(data: Record<string, unknown>) {
@@ -90,26 +83,5 @@ export const RankingRegistrationDao = {
   },
   async deleteById(id: string) {
     return await RankingRegistrationModel.findByIdAndDelete(id).exec();
-  },
-};
-
-export const RankingPaymentDao = {
-  async create(data: Record<string, unknown>) {
-    return await RankingPaymentModel.create(data);
-  },
-  async findById(id: string) {
-    return await RankingPaymentModel.findById(id).populate(PAYMENT_POPULATE).exec();
-  },
-  /** Payments in a session, newest first, optionally only for some chapters. */
-  async listBySession(sessionId: string, chapterIds?: string[]) {
-    const query: Record<string, unknown> = { session: sessionId };
-    if (chapterIds) query.chapter = { $in: chapterIds };
-    return await RankingPaymentModel.find(query).populate(PAYMENT_POPULATE).sort({ createdAt: -1 }).lean().exec();
-  },
-  async update(id: string, data: Record<string, unknown>) {
-    return await RankingPaymentModel.findByIdAndUpdate(id, data, { returnDocument: "after" }).exec();
-  },
-  async deleteById(id: string) {
-    return await RankingPaymentModel.findByIdAndDelete(id).exec();
   },
 };

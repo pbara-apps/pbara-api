@@ -20,6 +20,10 @@ import PaymentAccountService from "@/service/payment-account";
  *    and upload proof → a pending Payment (part payments allowed).
  * 3. A finance officer (Financial Secretary / Treasurer) verifies (adds to amountPaid, issues a receipt number) or
  *    rejects with a reason.
+ *
+ * Ranking examination fees come through the same payments queue, but they
+ * aren't bills: chapters send them with their ranking registrations (see
+ * RankingService). Verifying one issues a receipt and touches no bill.
  * Finance can waive or change a single bill (with a reason) and remind
  * everyone who still owes.
  */
@@ -111,6 +115,32 @@ async function notifyBillHolders(
       link: "/chapter/dues",
     });
   }
+}
+
+/** Audit and chapter notification after finance reviews a ranking fee payment. */
+async function reviewedRankingPayment(
+  paymentId: string,
+  actor: AuditActor,
+  detail: string,
+  content: { type: string; title: string; message: (sessionTitle: string) => string },
+) {
+  const payment = await PaymentDao.findRankingById(paymentId);
+  if (!payment) return;
+  const sessionTitle = (payment.rankingSession as { title?: string })?.title ?? "the ranking examination";
+  await logAudit({
+    action: "updated",
+    entityType: "payment",
+    entityId: paymentId,
+    entityTitle: `${sessionTitle} · ${refName(payment.chapter)}`,
+    actor,
+    detail: `${detail} (${naira(payment.amount)}, ${payment.candidates ?? 0} candidates)`,
+  });
+  await NotificationService.notifyChapterOfficers([refId(payment.chapter)], [refId(payment.church)], {
+    type: content.type,
+    title: content.title,
+    message: content.message(sessionTitle),
+    link: "/chapter/ranking",
+  });
 }
 
 const FinanceService = {
@@ -287,6 +317,14 @@ const FinanceService = {
       reviewedBy: actor.id ?? null,
       reviewedAt: new Date(),
     });
+    if (payment.rankingSession) {
+      await reviewedRankingPayment(paymentId, actor, `Verified, receipt ${receiptNumber}`, {
+        type: "payment.verified",
+        title: "Ranking payment confirmed",
+        message: (title) => `${naira(payment.amount)} for ${title} was confirmed. Receipt ${receiptNumber}.`,
+      });
+      return { receiptNumber };
+    }
     const bill = await BillDao.addToPaid(String(payment.bill), payment.amount);
     const full = await BillDao.findById(String(payment.bill));
 
@@ -319,6 +357,15 @@ const FinanceService = {
       reviewedBy: actor.id ?? null,
       reviewedAt: new Date(),
     });
+    if (payment.rankingSession) {
+      await reviewedRankingPayment(paymentId, actor, `Rejected: ${note}`, {
+        type: "payment.rejected",
+        title: "Ranking payment not confirmed",
+        message: (title) =>
+          `Your ${naira(payment.amount)} payment for ${title} was not confirmed. Reason: ${note}. Send a new proof on the Ranking page.`,
+      });
+      return;
+    }
     const bill = await BillDao.findById(String(payment.bill));
     await logAudit({
       action: "updated",

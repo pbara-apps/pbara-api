@@ -13,6 +13,12 @@ const BILL_POPULATE = [
   { path: "chapter", select: "name" },
 ];
 
+const RANKING_PAYMENT_POPULATE = [
+  { path: "rankingSession", select: "title year fee stage" },
+  { path: "church", select: "name" },
+  { path: "chapter", select: "name" },
+];
+
 export const DueDao = {
   async create(data: Record<string, unknown>) {
     return await DueModel.create(data);
@@ -83,10 +89,11 @@ export const PaymentDao = {
       .lean()
       .exec();
   },
-  /** Payments waiting for (or past) verification, with their bill details. */
+  /** Payments waiting for (or past) verification, with their bill (or ranking session) details. */
   async listByStatus(status: "pending" | "verified" | "rejected") {
     return await PaymentModel.find({ status })
       .populate({ path: "bill", populate: BILL_POPULATE })
+      .populate(RANKING_PAYMENT_POPULATE)
       .populate("submittedBy", `${ACTOR_SELECT} phone`)
       .sort({ createdAt: status === "pending" ? 1 : -1 })
       .limit(500)
@@ -98,5 +105,27 @@ export const PaymentDao = {
   },
   async update(id: string, data: Record<string, unknown>) {
     return await PaymentModel.findByIdAndUpdate(id, data, { returnDocument: "after" }).exec();
+  },
+  async deleteById(id: string) {
+    return await PaymentModel.findByIdAndDelete(id).exec();
+  },
+
+  // ─── Ranking fee payments ──
+  async findRankingById(id: string) {
+    return await PaymentModel.findOne({ _id: id, rankingSession: { $ne: null } })
+      .populate(RANKING_PAYMENT_POPULATE)
+      .exec();
+  },
+  /** A ranking session's payments, newest first, optionally only for some chapters. */
+  async listByRankingSession(sessionId: string, chapterIds?: string[]) {
+    const query: Record<string, unknown> = { rankingSession: sessionId };
+    if (chapterIds) query.chapter = { $in: chapterIds };
+    return await PaymentModel.find(query)
+      .populate(RANKING_PAYMENT_POPULATE)
+      .populate("submittedBy", ACTOR_SELECT)
+      .populate("reviewedBy", ACTOR_SELECT)
+      .sort({ createdAt: -1 })
+      .lean()
+      .exec();
   },
 };

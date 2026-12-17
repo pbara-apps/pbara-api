@@ -3,7 +3,8 @@ import ChapterDao from "@/dao/chapter";
 import CounterDao from "@/dao/counter";
 import PortalUserDao from "@/dao/portal-user";
 import RankDao from "@/dao/rank";
-import { RankingPaymentDao, RankingRegistrationDao, RankingSessionDao } from "@/dao/ranking";
+import { PaymentDao } from "@/dao/finance";
+import { RankingRegistrationDao, RankingSessionDao } from "@/dao/ranking";
 import { type AuditActor, logAudit } from "@/helpers/audit-logger";
 import { httpError } from "@/helpers/http-error";
 import type { PortalAuthUser } from "@/helpers/portal-auth-user";
@@ -26,7 +27,8 @@ import PaymentAccountService from "@/service/payment-account";
  *    or the wrong one, the chapter picks his last rank and we save it.
  * 3. The fee is part of registration, not a bill. Each time a chapter
  *    registers some ambassadors it pays for exactly those (candidates × fee)
- *    and attaches the proof; the ranking officer verifies or rejects it.
+ *    and attaches the proof. That is a Payment (with `rankingSession`, no
+ *    bill) that finance verifies or rejects in its payments queue.
  * 4. Registration closes on the deadline (end of day) or when the ranking
  *    officer closes it. Results come in phase 2.
  */
@@ -86,6 +88,8 @@ async function getOpenSessionOrThrow() {
 type PaymentStatus = "pending" | "verified" | "rejected";
 type PaymentRow = { _id: unknown; chapter?: unknown; amount: number; status: string };
 
+const FINANCE_PAYMENTS_LINK = "/admin/dues?tab=payments";
+
 /**
  * Takes a removed candidate off his batch payment: an unverified batch is
  * lowered by one fee, and deleted once it has no candidates. A verified
@@ -93,14 +97,14 @@ type PaymentRow = { _id: unknown; chapter?: unknown; amount: number; status: str
  */
 async function releaseFromPayment(paymentRef: unknown, fee: number) {
   if (!paymentRef) return;
-  const payment = await RankingPaymentDao.findById(refId(paymentRef));
+  const payment = await PaymentDao.findById(refId(paymentRef));
   if (!payment || payment.status === "verified") return;
   const remaining = await RankingRegistrationDao.countByPayment(String(payment._id));
   if (remaining === 0) {
-    await RankingPaymentDao.deleteById(String(payment._id));
+    await PaymentDao.deleteById(String(payment._id));
     return;
   }
-  await RankingPaymentDao.update(String(payment._id), { candidates: remaining, amount: remaining * fee });
+  await PaymentDao.update(String(payment._id), { candidates: remaining, amount: remaining * fee });
 }
 
 const sumBy = (payments: PaymentRow[], status: PaymentStatus) =>
@@ -155,14 +159,6 @@ function summarise(registrations: { examRank?: unknown; chapter?: unknown }[], p
     byRank: [...byRank.values()].sort((a, b) => a.order - b.order),
     fees: feeTotals(registrations.length, fee, payments),
   };
-}
-
-/** Tells a chapter's officers about their ranking payment. */
-async function notifyChapter(payment: { chapter?: unknown; church?: unknown }, content: { type: string; title: string; message: string }) {
-  await NotificationService.notifyChapterOfficers([refId(payment.chapter)], [refId(payment.church)], {
-    ...content,
-    link: "/chapter/ranking",
-  });
 }
 
 const RankingService = {
@@ -285,7 +281,7 @@ const RankingService = {
     const session = await getSessionOrThrow(id);
     const [registrations, payments] = await Promise.all([
       RankingRegistrationDao.listBySession(id),
-      RankingPaymentDao.listBySession(id),
+      PaymentDao.listByRankingSession(id),
     ]);
 
     const chapters = new Map<string, { chapter: unknown; church: unknown; candidates: number }>();
@@ -338,48 +334,6 @@ const RankingService = {
     });
   },
 
-  async verifyPayment(paymentId: string, actor: AuditActor) {
-    const payment = await RankingPaymentDao.findById(paymentId);
-    if (!payment || payment.status !== "pending") throw httpError(404, "Pending payment not found");
-    await RankingPaymentDao.update(paymentId, { status: "verified", reviewNote: null, reviewedBy: actor.id ?? null, reviewedAt: new Date() });
-
-    const chapterName = (payment.chapter as { name?: string })?.name ?? "Chapter";
-    await logAudit({
-      action: "updated",
-      entityType: "ranking",
-      entityId: refId(payment.session),
-      entityTitle: chapterName,
-      actor,
-      detail: `Verified ${naira(payment.amount)} for ${payment.candidates} candidate${payment.candidates === 1 ? "" : "s"}`,
-    });
-    await notifyChapter(payment, {
-      type: "ranking.payment_verified",
-      title: "Ranking payment confirmed",
-      message: `Your ${naira(payment.amount)} payment for ${payment.candidates} candidate${payment.candidates === 1 ? "" : "s"} was confirmed.`,
-    });
-  },
-
-  async rejectPayment(paymentId: string, note: string, actor: AuditActor) {
-    const payment = await RankingPaymentDao.findById(paymentId);
-    if (!payment || payment.status !== "pending") throw httpError(404, "Pending payment not found");
-    await RankingPaymentDao.update(paymentId, { status: "rejected", reviewNote: note, reviewedBy: actor.id ?? null, reviewedAt: new Date() });
-
-    const chapterName = (payment.chapter as { name?: string })?.name ?? "Chapter";
-    await logAudit({
-      action: "updated",
-      entityType: "ranking",
-      entityId: refId(payment.session),
-      entityTitle: chapterName,
-      actor,
-      detail: `Rejected ${naira(payment.amount)} payment: ${note}`,
-    });
-    await notifyChapter(payment, {
-      type: "ranking.payment_rejected",
-      title: "Ranking payment not confirmed",
-      message: `Your ${naira(payment.amount)} payment was not confirmed. Reason: ${note}. Upload a new proof on the Ranking page.`,
-    });
-  },
-
   // ─── Chapter portal ──────────────────────────────────────────────────────
 
   /**
@@ -392,7 +346,7 @@ const RankingService = {
     const chapterIds = await ChapterService.resolveChapterIds(user, chapterId);
     const [registrations, payments, paymentAccount] = await Promise.all([
       RankingRegistrationDao.listBySession(String(session._id), chapterIds),
-      RankingPaymentDao.listBySession(String(session._id), chapterIds),
+      PaymentDao.listByRankingSession(String(session._id), chapterIds),
       session.fee > 0 ? PaymentAccountService.get() : null,
     ]);
     const canRegister = session.stage === "registration_open" && session.registrationDeadline >= new Date();
@@ -491,8 +445,8 @@ const RankingService = {
     const churchId = refId(chapter.church);
     const payment =
       session.fee > 0 && proof
-        ? await RankingPaymentDao.create({
-            session: session._id,
+        ? await PaymentDao.create({
+            rankingSession: session._id,
             church: churchId,
             chapter: chapterId,
             candidates: planned.length,
@@ -522,7 +476,7 @@ const RankingService = {
       );
     } catch (err) {
       // Nothing was registered, so the payment shouldn't stay behind.
-      if (payment) await RankingPaymentDao.deleteById(String(payment._id));
+      if (payment) await PaymentDao.deleteById(String(payment._id));
       throw err;
     }
 
@@ -537,11 +491,17 @@ const RankingService = {
     await NotificationService.notifyRankingOfficers({
       type: "ranking.registered",
       title: "New ranking candidates",
-      message: `${chapter.name} registered ${created.length} candidate${created.length === 1 ? "" : "s"} for ${session.title}.${
-        payment ? ` ${naira(payment.amount)} payment is waiting to be checked.` : ""
-      }`,
+      message: `${chapter.name} registered ${created.length} candidate${created.length === 1 ? "" : "s"} for ${session.title}.`,
       link: "/admin/ranking",
     });
+    if (payment) {
+      await NotificationService.notifyFinanceOfficers({
+        type: "payment.submitted",
+        title: "Payment to verify",
+        message: `${chapter.name} paid ${naira(payment.amount)} for ${created.length} ranking candidate${created.length === 1 ? "" : "s"} (${session.title}).`,
+        link: FINANCE_PAYMENTS_LINK,
+      });
+    }
     return { registered: created.length };
   },
 
@@ -571,16 +531,16 @@ const RankingService = {
 
   /** After a rejection, the chapter uploads a new proof for the same batch. */
   async resubmitPayment(user: PortalAuthUser, paymentId: string, proof: PaymentProof) {
-    const payment = await RankingPaymentDao.findById(paymentId);
+    const payment = await PaymentDao.findRankingById(paymentId);
     if (!payment) throw httpError(404, "Payment not found");
     await ChapterService.resolveChapterIds(user, refId(payment.chapter));
     if (payment.status !== "rejected") throw httpError(409, "Only a rejected payment can be sent again");
-    const session = await getSessionOrThrow(refId(payment.session));
+    const session = await getSessionOrThrow(refId(payment.rankingSession));
     if (session.stage !== "registration_open" && session.stage !== "registration_closed") {
       throw httpError(409, "Payments for this session are closed");
     }
 
-    await RankingPaymentDao.update(paymentId, {
+    await PaymentDao.update(paymentId, {
       proofUrl: proof.proofUrl,
       paidOn: new Date(proof.paidOn),
       reference: emptyToNull(proof.reference),
@@ -598,11 +558,11 @@ const RankingService = {
       actor: portalActor(user),
       detail: `Sent a new proof for ${naira(payment.amount)}`,
     });
-    await NotificationService.notifyRankingOfficers({
-      type: "ranking.payment_resubmitted",
-      title: "Ranking payment sent again",
-      message: `${chapterName} uploaded a new proof for ${naira(payment.amount)} (${session.title}).`,
-      link: `/admin/ranking?session=${session._id}&tab=payments`,
+    await NotificationService.notifyFinanceOfficers({
+      type: "payment.submitted",
+      title: "Payment to verify",
+      message: `${chapterName} sent a new proof for ${naira(payment.amount)} (${session.title}).`,
+      link: FINANCE_PAYMENTS_LINK,
     });
   },
 };

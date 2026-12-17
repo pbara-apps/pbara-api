@@ -20,7 +20,7 @@ const rankingRegistrationSchema = new mongoose.Schema(
     examRank: { type: mongoose.Schema.Types.ObjectId, ref: "Rank", required: true },
     candidateNumber: { type: String, required: true, unique: true },
     /** The batch payment covering this candidate; null when the session is free. */
-    payment: { type: mongoose.Schema.Types.ObjectId, ref: "RankingPayment", default: null },
+    payment: { type: mongoose.Schema.Types.ObjectId, ref: "Payment", default: null },
     registeredBy: { type: mongoose.Schema.Types.ObjectId, ref: "Account", default: null },
   },
   { timestamps: true },

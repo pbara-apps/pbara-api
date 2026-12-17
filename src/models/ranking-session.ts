@@ -47,6 +47,8 @@ const rankingSessionSchema = new mongoose.Schema(
     resultsStartedAt: { type: Date, default: null },
     /** Results are final from here: passers were promoted and marks are locked. */
     publishedAt: { type: Date, default: null },
+    /** Chapters can see the best candidate in each rank category (published sessions only). */
+    awardsShared: { type: Boolean, default: false },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "Account", default: null },
   },
   { timestamps: true },

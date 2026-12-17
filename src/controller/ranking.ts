@@ -2,6 +2,7 @@ import { asyncHandler } from "@/helpers/async-handler";
 import { getPortalUser } from "@/helpers/portal-auth-user";
 import { getActor } from "@/helpers/request-actor";
 import RankingService from "@/service/ranking";
+import RankingInsightsService from "@/service/ranking-insights";
 
 /** Ranking endpoints (ranking officers) and the chapter portal's ranking endpoints. */
 export const RankingController = {
@@ -45,6 +46,25 @@ export const RankingController = {
   publish: asyncHandler(async (req, res) => {
     const data = await RankingService.publish(req.params.id as string, getActor(req));
     res.status(200).json({ message: "Results published", data });
+  }),
+  setAwardsShared: asyncHandler(async (req, res) => {
+    const data = await RankingInsightsService.setAwardsShared(req.params.id as string, req.body.shared, getActor(req));
+    res.status(200).json({ message: req.body.shared ? "Awards shared with chapters" : "Awards hidden from chapters", data });
+  }),
+  history: asyncHandler(async (_req, res) => {
+    res.status(200).json({ message: "Ranking history fetched", data: await RankingInsightsService.history() });
+  }),
+  listRecords: asyncHandler(async (req, res) => {
+    const year = req.query.year ? Number(req.query.year) : undefined;
+    res.status(200).json({ message: "Past records fetched", data: await RankingInsightsService.listRecords(year) });
+  }),
+  uploadRecords: asyncHandler(async (req, res) => {
+    const data = await RankingInsightsService.uploadRecords(req.body.rows, getActor(req));
+    res.status(201).json({ message: `${data.saved} past record(s) saved`, data });
+  }),
+  deleteRecordsYear: asyncHandler(async (req, res) => {
+    await RankingInsightsService.deleteRecordsYear(Number(req.params.year), getActor(req));
+    res.status(200).json({ message: "Past records deleted", data: null });
   }),
   removeRegistration: asyncHandler(async (req, res) => {
     await RankingService.removeRegistration(req.params.id as string, getActor(req));

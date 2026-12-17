@@ -12,6 +12,7 @@ import { isLeaderType } from "@/models/ambassador";
 import type { RankingStage } from "@/models/ranking-session";
 import ChapterService from "@/service/chapter";
 import NotificationService from "@/service/notification";
+import { awardsFor } from "@/service/ranking-insights";
 import PaymentAccountService from "@/service/payment-account";
 
 /**
@@ -375,6 +376,7 @@ const RankingService = {
           ),
         }))
         .sort((a, b) => ((a.chapter as { name?: string })?.name ?? "").localeCompare((b.chapter as { name?: string })?.name ?? "")),
+      awards: session.stage === "published" || session.stage === "archived" ? awardsFor(registrations) : [],
       summary: {
         ...summarise(registrations, payments, session.fee),
         results: resultsSummary(registrations, session.passMark ?? null, session.stage === "published"),
@@ -530,7 +532,7 @@ const RankingService = {
    */
   async portalOverview(user: PortalAuthUser, chapterId?: string) {
     const session = (await RankingSessionDao.findOpen()) ?? (await RankingSessionDao.findLatestVisible());
-    if (!session) return { session: null, canRegister: false, registrations: [], payments: [], paymentAccount: null };
+    if (!session) return { session: null, canRegister: false, registrations: [], payments: [], paymentAccount: null, awards: [] };
     const chapterIds = await ChapterService.resolveChapterIds(user, chapterId);
     const [registrations, payments, paymentAccount] = await Promise.all([
       RankingRegistrationDao.listBySession(String(session._id), chapterIds),
@@ -543,7 +545,10 @@ const RankingService = {
     const visible = published
       ? registrations
       : registrations.map((r) => ({ ...r, attended: null, score: null, result: null, promoted: false }));
-    return { session, canRegister, registrations: visible, payments, paymentAccount };
+    // Awards cover every chapter's candidates, so they need the whole session.
+    const awards =
+      published && session.awardsShared ? awardsFor(await RankingRegistrationDao.listBySession(String(session._id))) : [];
+    return { session, canRegister, registrations: visible, payments, paymentAccount, awards };
   },
 
   /**

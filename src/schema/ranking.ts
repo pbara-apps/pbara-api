@@ -48,6 +48,34 @@ export const recordResultsSchema = z.object({
   }),
 });
 
+export const awardsSharedSchema = z.object({ params: idParam, body: z.object({ shared: z.boolean() }) });
+
+const year = z.number().int().min(1950, "Enter a valid year").max(2200, "Enter a valid year");
+
+export const listRecordsSchema = z.object({ query: z.object({ year: z.coerce.number().int().optional() }) });
+
+export const uploadRecordsSchema = z.object({
+  body: z.object({
+    rows: z
+      .array(
+        z.object({
+          year,
+          candidateNumber: z.string().trim().max(30).optional().nullable(),
+          fullName: z.string().trim().min(2, "Name missing").max(120),
+          chapter: z.string().trim().max(120).optional().nullable(),
+          church: z.string().trim().max(120).optional().nullable(),
+          rank: z.string().trim().min(1, "Rank missing").max(60),
+          score: z.number().min(0).max(100).optional().nullable(),
+          result: z.enum(["passed", "failed", "absent"]),
+        }),
+      )
+      .min(1, "The file has no records")
+      .max(10000),
+  }),
+});
+
+export const recordsYearSchema = z.object({ params: z.object({ year: z.coerce.number().int().min(1950).max(2200) }) });
+
 export const recordResultSchema = z.object({ params: idParam, body: z.object(result) });
 
 const paymentProof = z.object({

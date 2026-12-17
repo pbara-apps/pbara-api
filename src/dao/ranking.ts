@@ -1,9 +1,10 @@
 import { ACTOR_SELECT } from "@/models/account";
+import RankingRecordModel from "@/models/ranking-record";
 import RankingRegistrationModel from "@/models/ranking-registration";
 import RankingSessionModel from "@/models/ranking-session";
 import mongoose from "mongoose";
 
-/** Database queries for ranking sessions and registrations (fee payments live in PaymentDao). */
+/** Database queries for ranking sessions, registrations and past records (fee payments live in PaymentDao). */
 
 const REGISTRATION_POPULATE = [
   { path: "member", select: "fullName memberId ranNumber photo dateOfBirth" },
@@ -32,6 +33,10 @@ export const RankingSessionDao = {
   /** The session open for registration (at most one at a time). */
   async findOpen() {
     return await RankingSessionModel.findOne({ stage: "registration_open" }).exec();
+  },
+  /** Published sessions, oldest first (for the year-on-year history). */
+  async listPublished() {
+    return await RankingSessionModel.find({ stage: { $in: ["published", "archived"] } }).sort({ year: 1 }).lean().exec();
   },
   /** The newest session chapters can see (anything past draft). */
   async findLatestVisible() {
@@ -84,6 +89,17 @@ export const RankingRegistrationDao = {
   async deleteById(id: string) {
     return await RankingRegistrationModel.findByIdAndDelete(id).exec();
   },
+  /** Results of these sessions, only the fields the history needs. */
+  async listForHistory(sessionIds: string[]) {
+    return await RankingRegistrationModel.find({ session: { $in: sessionIds } })
+      .select("session chapter examRank result")
+      .populate([
+        { path: "chapter", select: "name" },
+        { path: "examRank", select: "category order" },
+      ])
+      .lean()
+      .exec();
+  },
   /** Candidate number → registration id, for the numbers given that are in the session. */
   async findIdsByCandidateNumbers(sessionId: string, numbers: string[]) {
     const rows = await RankingRegistrationModel.find({ session: sessionId, candidateNumber: { $in: numbers } })
@@ -101,5 +117,31 @@ export const RankingRegistrationDao = {
   },
   async update(id: string, data: Record<string, unknown>) {
     return await RankingRegistrationModel.findByIdAndUpdate(id, data, { returnDocument: "after" }).exec();
+  },
+};
+
+export const RankingRecordDao = {
+  async insertMany(docs: Record<string, unknown>[]) {
+    return await RankingRecordModel.insertMany(docs);
+  },
+  async list(filter: { year?: number }) {
+    const query: Record<string, unknown> = {};
+    if (filter.year) query.year = filter.year;
+    return await RankingRecordModel.find(query).sort({ year: -1, fullName: 1 }).limit(5000).lean().exec();
+  },
+  /** Years that have records, with how many each. */
+  async years() {
+    const rows = await RankingRecordModel.aggregate<{ _id: number; count: number }>([
+      { $group: { _id: "$year", count: { $sum: 1 } } },
+      { $sort: { _id: -1 } },
+    ]);
+    return rows.map((r) => ({ year: r._id, count: r.count }));
+  },
+  /** Every record, only the fields the history needs. */
+  async listForHistory() {
+    return await RankingRecordModel.find().select("year chapter category result").lean().exec();
+  },
+  async deleteYear(year: number) {
+    return await RankingRecordModel.deleteMany({ year }).exec();
   },
 };

@@ -23,7 +23,7 @@ const RankDao = {
   /** Minimal fields needed to work out the rank ladder. */
   async findAllForOrdering() {
     return await RankModel.find()
-      .select("_id name order")
+      .select("_id name order category")
       .sort(RANK_SORT)
       .lean()
       .exec();

@@ -16,6 +16,11 @@ type EventInput = {
 const EventService = {
   async create(data: EventInput, actor?: AuditActor) {
     const event = await EventDao.create(data);
+    if (!event) {
+      const err = new Error("Event could not be created") as Error & { status?: number };
+      err.status = 500;
+      throw err;
+    }
     await logAudit({
       action: "created",
       entityType: "event",

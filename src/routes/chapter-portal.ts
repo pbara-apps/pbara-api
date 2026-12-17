@@ -5,7 +5,12 @@ import { PortalFinanceController as Finance } from "@/controller/finance";
 import { portalBillsSchema, submitPaymentSchema } from "@/schema/finance";
 import { EngagementPortalController as Engagement } from "@/controller/engagement";
 import { PortalRankingController as Ranking } from "@/controller/ranking";
-import { eligibleMembersSchema, portalRankingSchema, registerCandidatesSchema } from "@/schema/ranking";
+import {
+  eligibleMembersSchema,
+  portalRankingSchema,
+  registerCandidatesSchema,
+  resubmitRankingPaymentSchema,
+} from "@/schema/ranking";
 import {
   censusStatusSchema,
   chapterQuerySchema,
@@ -115,6 +120,7 @@ portal.get("/ranking", [validate(portalRankingSchema), Ranking.overview]);
 portal.get("/ranking/eligible", [validate(eligibleMembersSchema), Ranking.eligible]);
 portal.post("/ranking/registrations", [validate(registerCandidatesSchema), Ranking.register]);
 portal.delete("/ranking/registrations/:id", [validate(idOnlySchema), Ranking.withdraw]);
+portal.put("/ranking/payments/:id", [validate(resubmitRankingPaymentSchema), Ranking.resubmitPayment]);
 
 portal.get("/announcements", Engagement.listAnnouncements);
 portal.post("/announcements/:id/read", [validate(idOnlySchema), Engagement.readAnnouncement]);

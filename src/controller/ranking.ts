@@ -33,6 +33,14 @@ export const RankingController = {
     await RankingService.removeRegistration(req.params.id as string, getActor(req));
     res.status(200).json({ message: "Candidate removed", data: null });
   }),
+  verifyPayment: asyncHandler(async (req, res) => {
+    await RankingService.verifyPayment(req.params.id as string, getActor(req));
+    res.status(200).json({ message: "Payment confirmed", data: null });
+  }),
+  rejectPayment: asyncHandler(async (req, res) => {
+    await RankingService.rejectPayment(req.params.id as string, req.body.note, getActor(req));
+    res.status(200).json({ message: "Payment rejected", data: null });
+  }),
 };
 
 export const PortalRankingController = {
@@ -45,11 +53,15 @@ export const PortalRankingController = {
     res.status(200).json({ message: "Ambassadors fetched", data });
   }),
   register: asyncHandler(async (req, res) => {
-    const data = await RankingService.register(getPortalUser(req), req.body.chapterId, req.body.entries);
+    const data = await RankingService.register(getPortalUser(req), req.body.chapterId, req.body.entries, req.body.payment);
     res.status(201).json({ message: `${data.registered} candidate(s) registered`, data });
   }),
   withdraw: asyncHandler(async (req, res) => {
     await RankingService.withdraw(getPortalUser(req), req.params.id as string);
     res.status(200).json({ message: "Candidate removed", data: null });
+  }),
+  resubmitPayment: asyncHandler(async (req, res) => {
+    await RankingService.resubmitPayment(getPortalUser(req), req.params.id as string, req.body);
+    res.status(200).json({ message: "Proof sent for checking", data: null });
   }),
 };

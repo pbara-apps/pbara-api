@@ -5,7 +5,8 @@ import mongoose from "mongoose";
  *
  * `fromRank` is the rank he held when registered and `examRank` the next
  * rank on the ladder, the one he sits for. Each registration gets a
- * candidate number (e.g. RE-2026-0042) that results are matched on.
+ * candidate number (e.g. RE-2026-0042) that results are matched on, and
+ * points to the payment of the batch he was registered in.
  * A chapter removes a candidate by deleting the registration while
  * registration is open; the audit log keeps the trail.
  */
@@ -18,6 +19,8 @@ const rankingRegistrationSchema = new mongoose.Schema(
     fromRank: { type: mongoose.Schema.Types.ObjectId, ref: "Rank", required: true },
     examRank: { type: mongoose.Schema.Types.ObjectId, ref: "Rank", required: true },
     candidateNumber: { type: String, required: true, unique: true },
+    /** The batch payment covering this candidate; null when the session is free. */
+    payment: { type: mongoose.Schema.Types.ObjectId, ref: "RankingPayment", default: null },
     registeredBy: { type: mongoose.Schema.Types.ObjectId, ref: "Account", default: null },
   },
   { timestamps: true },

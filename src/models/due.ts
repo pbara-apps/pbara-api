@@ -10,10 +10,6 @@ import mongoose from "mongoose";
  * - appliesTo: everyone, or selected churches/chapters.
  *
  * Creating a due immediately creates one Bill per target.
- *
- * A due with `rankingSession` set is the ranking examination fee. Ranking
- * manages its bills (one per chapter, following registrations), so finance
- * can't delete it.
  */
 const dueSchema = new mongoose.Schema(
   {
@@ -31,7 +27,6 @@ const dueSchema = new mongoose.Schema(
     targetChurches: [{ type: mongoose.Schema.Types.ObjectId, ref: "Church" }],
     targetChapters: [{ type: mongoose.Schema.Types.ObjectId, ref: "Chapter" }],
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "Account", default: null },
-    rankingSession: { type: mongoose.Schema.Types.ObjectId, ref: "RankingSession", default: null },
   },
   { timestamps: true },
 );

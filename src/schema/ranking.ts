@@ -32,6 +32,19 @@ export const setStageSchema = z.object({
 
 export const registrationIdSchema = z.object({ params: idParam });
 
+export const paymentIdSchema = z.object({ params: idParam });
+
+export const rejectRankingPaymentSchema = z.object({
+  params: idParam,
+  body: z.object({ note: z.string().trim().min(3, "Say why the payment was rejected").max(500) }),
+});
+
+const paymentProof = z.object({
+  proofUrl: z.string().trim().url("Upload the proof of payment"),
+  paidOn: isoDate.refine((v) => new Date(v) <= new Date(), "Payment date can't be in the future"),
+  reference: z.string().trim().max(100).optional().nullable(),
+});
+
 // Chapter portal
 export const portalRankingSchema = z.object({
   query: z.object({ chapterId: objectId.optional() }),
@@ -48,5 +61,12 @@ export const registerCandidatesSchema = z.object({
       .array(z.object({ memberId: objectId, lastRankId: objectId.optional().nullable() }))
       .min(1, "Select at least one ambassador")
       .max(500),
+    /** Required when the session has a fee. */
+    payment: paymentProof.optional().nullable(),
   }),
+});
+
+export const resubmitRankingPaymentSchema = z.object({
+  params: idParam,
+  body: paymentProof,
 });

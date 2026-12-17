@@ -1,5 +1,6 @@
 import { FinanceController as C } from "@/controller/finance";
 import requireAuth from "@/middleware/requireAuth";
+import requireFeature from "@/middleware/requireFeature";
 import requireFinance from "@/middleware/requireFinance";
 import requireRole from "@/middleware/requireRole";
 import validate from "@/middleware/validate";
@@ -25,17 +26,17 @@ const canView = requireRole(["super_admin", "admin", "editor", "finance", "viewe
 const canManage = requireFinance("officer_or_super_admin");
 const canApprove = requireFinance("officer");
 
-router.get("/dues", [requireAuth, canView, C.listDues]);
-router.post("/dues", [requireAuth, canManage, validate(createDueSchema), C.createDue]);
-router.get("/dues/:id", [requireAuth, canView, validate(dueIdSchema), C.getDue]);
-router.delete("/dues/:id", [requireAuth, canManage, validate(dueIdSchema), C.deleteDue]);
-router.post("/dues/:id/remind", [requireAuth, canManage, validate(dueIdSchema), C.sendReminders]);
+router.get("/dues", [requireAuth, requireFeature("admin.dues"), canView, C.listDues]);
+router.post("/dues", [requireAuth, requireFeature("admin.dues"), canManage, validate(createDueSchema), C.createDue]);
+router.get("/dues/:id", [requireAuth, requireFeature("admin.dues"), canView, validate(dueIdSchema), C.getDue]);
+router.delete("/dues/:id", [requireAuth, requireFeature("admin.dues"), canManage, validate(dueIdSchema), C.deleteDue]);
+router.post("/dues/:id/remind", [requireAuth, requireFeature("admin.dues"), canManage, validate(dueIdSchema), C.sendReminders]);
 
-router.patch("/bills/:id", [requireAuth, canManage, validate(adjustBillSchema), C.adjustBill]);
-router.get("/statement", [requireAuth, canView, validate(statementSchema), C.statement]);
+router.patch("/bills/:id", [requireAuth, requireFeature("admin.dues"), canManage, validate(adjustBillSchema), C.adjustBill]);
+router.get("/statement", [requireAuth, requireFeature("admin.dues"), canView, validate(statementSchema), C.statement]);
 
-router.get("/payments", [requireAuth, canView, validate(paymentListSchema), C.listPayments]);
-router.post("/payments/:id/verify", [requireAuth, canApprove, validate(paymentIdSchema), C.verifyPayment]);
-router.post("/payments/:id/reject", [requireAuth, canApprove, validate(rejectPaymentSchema), C.rejectPayment]);
+router.get("/payments", [requireAuth, requireFeature("admin.dues"), canView, validate(paymentListSchema), C.listPayments]);
+router.post("/payments/:id/verify", [requireAuth, requireFeature("admin.dues"), canApprove, validate(paymentIdSchema), C.verifyPayment]);
+router.post("/payments/:id/reject", [requireAuth, requireFeature("admin.dues"), canApprove, validate(rejectPaymentSchema), C.rejectPayment]);
 
 export default router;

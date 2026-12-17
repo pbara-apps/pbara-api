@@ -21,6 +21,7 @@ const associationSettingsSchema = new mongoose.Schema(
   {
     key: { type: String, required: true, unique: true, default: "association" },
     paymentAccount: { type: paymentAccountSchema, default: null },
+    adminAccess: { type: mongoose.Schema.Types.Mixed, default: null },
   },
   { timestamps: true },
 );

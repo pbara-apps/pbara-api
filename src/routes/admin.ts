@@ -1,5 +1,6 @@
 import AdminController from "@/controller/admin";
 import requireAuth from "@/middleware/requireAuth";
+import requireFeature from "@/middleware/requireFeature";
 import requireRole from "@/middleware/requireRole";
 import validate from "@/middleware/validate";
 import { updateDirectorDeskSchema } from "@/schema/director-desk";
@@ -20,9 +21,10 @@ router.patch("/director-desk", [
   validate(updateDirectorDeskSchema),
   AdminController.updateDirectorDesk,
 ]);
-router.get("/hero-stats", [requireAuth, AdminController.getHeroStats]);
+router.get("/hero-stats", [requireAuth, requireFeature("admin.settings"), AdminController.getHeroStats]);
 router.patch("/hero-stats", [
   requireAuth,
+  requireFeature("admin.settings"),
   requireRole(["super_admin", "admin"]),
   validate(updateHeroStatsSchema),
   AdminController.updateHeroStats,

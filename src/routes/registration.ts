@@ -1,6 +1,7 @@
 import RegistrationController from "@/controller/registration";
 import UploadController from "@/controller/upload";
 import requireAuth from "@/middleware/requireAuth";
+import requireFeature from "@/middleware/requireFeature";
 import requireRole from "@/middleware/requireRole";
 import { uploadImage } from "@/middleware/upload";
 import validate from "@/middleware/validate";
@@ -29,6 +30,7 @@ router.post("/create", [
 
 router.patch("/status/:id", [
   requireAuth,
+  requireFeature("admin.registrations"),
   requireRole(["super_admin", "admin", "editor"]),
   validate(updateRegistrationStatusSchema),
   RegistrationController.updateStatus,
@@ -36,6 +38,7 @@ router.patch("/status/:id", [
 
 router.post("/:id/entries", [
   requireAuth,
+  requireFeature("admin.registrations"),
   requireRole(["super_admin", "admin", "editor"]),
   validate(addRegistrationEntriesSchema),
   RegistrationController.addEntries,
@@ -43,6 +46,7 @@ router.post("/:id/entries", [
 
 router.patch("/:id/entry", [
   requireAuth,
+  requireFeature("admin.registrations"),
   requireRole(["super_admin", "admin", "editor"]),
   validate(updateRegistrationEntrySchema),
   RegistrationController.updateEntry,
@@ -50,17 +54,20 @@ router.patch("/:id/entry", [
 
 router.get("/pending-count", [
   requireAuth,
+  requireFeature("admin.registrations"),
   RegistrationController.getPendingCount,
 ]);
 
 router.get("/:id", [
   requireAuth,
+  requireFeature("admin.registrations"),
   validate(idParamSchema),
   RegistrationController.getById,
 ]);
 
 router.get("/", [
   requireAuth,
+  requireFeature("admin.registrations"),
   validate(listRegistrationsQuerySchema),
   RegistrationController.getAll,
 ]);

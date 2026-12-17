@@ -1,3 +1,4 @@
+import AdminAccessService from "@/service/admin-access";
 import AccountDao from "@/dao/account";
 import ExecutiveDao from "@/dao/executive";
 import { issueAccountToken } from "@/helpers/account-token";
@@ -55,6 +56,12 @@ async function buildAdminProfile(account: AccountDoc) {
     role: account.admin!.role,
     is_finance: Boolean(executiveId && account.admin!.is_finance),
     is_ranking: Boolean(account.admin!.is_ranking),
+    /** Admin pages this account can open (Accounts › Roles & access). */
+    features: await AdminAccessService.featuresFor({
+      role: account.admin!.role,
+      isFinance: Boolean(executiveId && account.admin!.is_finance),
+      isRanking: Boolean(account.admin!.is_ranking),
+    }),
     has_changed_password: account.has_changed_password,
   };
 }

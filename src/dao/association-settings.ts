@@ -17,6 +17,15 @@ const AssociationSettingsDao = {
       .lean()
       .exec();
   },
+  async setAdminAccess(access: Record<string, string[]>) {
+    return await AssociationSettingsModel.findOneAndUpdate(
+      { key: KEY },
+      { $set: { adminAccess: access } },
+      { returnDocument: "after", upsert: true },
+    )
+      .lean()
+      .exec();
+  },
 };
 
 export default AssociationSettingsDao;

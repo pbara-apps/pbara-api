@@ -8,3 +8,9 @@ export const paymentAccountSchema = z.object({
   }),
 });
 
+
+export const adminAccessSchema = z.object({
+  body: z.object({
+    access: z.record(z.string(), z.array(z.string()).max(10)),
+  }),
+});
